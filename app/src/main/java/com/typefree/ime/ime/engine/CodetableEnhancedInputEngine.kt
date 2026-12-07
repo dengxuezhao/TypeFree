@@ -585,15 +585,11 @@ class CodetableEnhancedInputEngine(
         currentSlashSnippets = snippets.mapNotNull { entry ->
             if (!entry.enabled || entry.content.isBlank()) return@mapNotNull null
             val cleanCode = SnippetMatcher.extractSlashSnippetCode(entry.flypyCode)
-            if (cleanCode.isEmpty()) {
-                null
-            } else {
-                SlashSnippetEntry(
-                    code = cleanCode,
-                    title = entry.title.trim(),
-                    content = entry.content
-                )
-            }
+            SlashSnippetEntry(
+                code = cleanCode,
+                title = entry.title.trim(),
+                content = entry.content
+            )
         }
         coordinator.updateSlashSnippets(currentSlashSnippets)
         if (coordinator.isComposing) {

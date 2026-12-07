@@ -3,6 +3,8 @@ package com.typefree.ime.ui
 object AppDestinations {
     const val EXTRA_OPEN_TAB = "extra_open_tab"
     const val EXTRA_SETTINGS_SUBTAB = "extra_settings_subtab"
+    const val EXTRA_OPEN_CLIPBOARD_MANAGER = "extra_open_clipboard_manager"
+    const val EXTRA_EDIT_PHRASE_ID = "extra_edit_phrase_id"
 
     // 方案 A: 底部 4 栏导航（首页 / 键盘 / 语音与 AI / 通用）
     const val TAB_HOME = 0

@@ -7,8 +7,10 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -153,6 +155,116 @@ internal object T9LongPressStripHelper {
     }
 }
 
+internal fun computeOpticalHorizontalCenterOffsetPx(
+    label: String,
+    fontSizePx: Float
+): Float {
+    if (label.isEmpty() || fontSizePx <= 0f) return 0f
+    val measuredOffset = runCatching {
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = fontSizePx
+        }
+        val advance = paint.measureText(label)
+        val bounds = android.graphics.Rect()
+        paint.getTextBounds(label, 0, label.length, bounds)
+        if (advance > 0f && bounds.width() > 0) {
+            val advanceCenter = advance * 0.5f
+            val inkCenter = (bounds.left + bounds.right) * 0.5f
+            (advanceCenter - inkCenter).coerceIn(-fontSizePx * 0.42f, fontSizePx * 0.42f)
+        } else {
+            null
+        }
+    }.getOrNull()
+    if (measuredOffset != null) return measuredOffset
+
+    // Fallback for JVM unit tests where android.graphics.Paint returns 0
+    return when (label) {
+        "，", "。", "、", "：", "；" -> fontSizePx * 0.24f
+        else -> 0f
+    }
+}
+
+@Composable
+internal fun T93dRailKeycapItem(
+    label: String,
+    keyId: String,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    isHighlighted: Boolean,
+    applyOpticalSymbolCenter: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalTypeFreeKeyboardPalette.current
+    val density = LocalDensity.current
+    val hostView = LocalView.current
+    val keyFeedback = LocalKeyFeedbackTrigger.current
+    val interactionSource = remember(keyId) { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collect { ev ->
+            if (ev is PressInteraction.Press) {
+                keyFeedback.onTouchFeedback(HapticTier.ALPHA_KEY, hostView, KeySoundType.STANDARD, true)
+            }
+        }
+    }
+
+    val fontSizePx = with(density) { fontSize.toPx() }
+    val opticalDxPx = remember(label, fontSizePx, applyOpticalSymbolCenter) {
+        if (applyOpticalSymbolCenter) computeOpticalHorizontalCenterOffsetPx(label, fontSizePx) else 0f
+    }
+
+    val faceColor = when {
+        pressed -> palette.capsuleSelectedBg
+        isHighlighted -> palette.primaryMicSolid.copy(alpha = if (palette.isDark) 0.28f else 0.18f)
+        else -> palette.keyCapSecondaryBg
+    }
+    val borderColor = when {
+        isHighlighted -> palette.primaryMicSolid.copy(alpha = 0.65f)
+        else -> palette.keyBorder.copy(alpha = 0.7f)
+    }
+    val labelColor = if (isHighlighted) palette.primaryMicSolid else palette.keyTextPrimary
+
+    Box(
+        modifier = modifier
+            .padding(T9_CELL_PAD)
+            .graphicsLayer {
+                val s = if (pressed) 0.965f else 1f
+                scaleX = s
+                scaleY = s
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(T9_KEY_CORNER))
+                .background(palette.keyShadow)
+                .padding(bottom = T9_KEY_RIM)
+                .clip(RoundedCornerShape(T9_KEY_CORNER))
+                .background(faceColor)
+                .border(0.6.dp, borderColor, RoundedCornerShape(T9_KEY_CORNER))
+        ) {
+            Text(
+                text = label,
+                fontSize = fontSize,
+                fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .graphicsLayer { translationX = opticalDxPx }
+            )
+        }
+    }
+}
+
 private val T9_GRID_ROWS: List<List<T9KeySpec>> = listOf(
     listOf(
         T9KeySpec(digit = "1", letters = "分词", isDelimiterKey = true),
@@ -175,6 +287,7 @@ internal val T9_IDLE_PUNCTUATIONS: List<Pair<String, String?>> = listOf(
     "，" to null,
     "。" to null,
     "@" to null,
+    "/" to null,
     "？" to null,
     "！" to null,
     "、" to null,
@@ -607,25 +720,21 @@ private fun T9MainPad(
 ) {
     val palette = LocalTypeFreeKeyboardPalette.current
     val metrics = LocalKeyboardMetrics.current
-    val railItemHeight = (38f * metrics.widthScale).dp
-    val railFontSize = (16.5f * metrics.widthScale).sp
+    val railFontSize = (16.5f * metrics.keyFontScale).sp
 
     Row(modifier = Modifier.fillMaxSize()) {
-        // Left Column: Row 1-3 Scrollable Rail (Syllables when composing, Punctuation when idle) + Row 4 Symbol key
+        // Left Column: Row 1-3 Scrollable 3D Keycap Rail (Syllables when composing, Punctuation when idle) + Row 4 Symbol key
         Column(
             modifier = Modifier
                 .weight(0.92f)
                 .fillMaxHeight()
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(3f)
                     .fillMaxWidth()
-                    .padding(T9_CELL_PAD)
-                    .clip(RoundedCornerShape(T9_KEY_CORNER))
-                    .background(palette.keyCapSecondaryBg)
-                    .border(0.8.dp, palette.keyBorder, RoundedCornerShape(T9_KEY_CORNER))
             ) {
+                val itemCellHeight = maxHeight / 4f
                 if (isComposing && t9Syllables.isNotEmpty()) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -636,32 +745,17 @@ private fun T9MainPad(
                             key = { idx, syl -> "syl_${idx}_$syl" }
                         ) { index, syl ->
                             val isPrimary = index == 0
-                            Box(
+                            T93dRailKeycapItem(
+                                label = syl,
+                                keyId = "t9_syl_$index",
+                                fontSize = (14.5f * metrics.keyFontScale).sp,
+                                isHighlighted = isPrimary,
+                                applyOpticalSymbolCenter = false,
+                                onClick = { onSelectT9Syllable(syl) },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(railItemHeight)
-                                    .background(
-                                        if (isPrimary) palette.primaryMicSolid.copy(alpha = 0.12f) else Color.Transparent
-                                    )
-                                    .clickable { onSelectT9Syllable(syl) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = syl,
-                                    fontSize = railFontSize,
-                                    fontWeight = if (isPrimary) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isPrimary) palette.primaryMicSolid else palette.keyTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                                )
-                            }
-                            if (index < t9Syllables.lastIndex) {
-                                HorizontalDivider(
-                                    thickness = 0.5.dp,
-                                    color = palette.keyBorder.copy(alpha = 0.55f)
-                                )
-                            }
+                                    .height(itemCellHeight)
+                            )
                         }
                     }
                 } else {
@@ -673,35 +767,26 @@ private fun T9MainPad(
                             items = T9_IDLE_PUNCTUATIONS,
                             key = { idx, item -> "punct_${idx}_${item.first}" }
                         ) { index, (label, paired) ->
-                            Box(
+                            T93dRailKeycapItem(
+                                label = label,
+                                keyId = "t9_punct_$index",
+                                fontSize = railFontSize,
+                                isHighlighted = false,
+                                applyOpticalSymbolCenter = true,
+                                onClick = {
+                                    if (paired != null) {
+                                        val parts = paired.split('|')
+                                        onInsertPairedSymbol(parts[0], parts[1])
+                                    } else if (label == "/") {
+                                        onCommitChar("/")
+                                    } else {
+                                        onCommitSecondarySymbol(label)
+                                    }
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(railItemHeight)
-                                    .clickable {
-                                        if (paired != null) {
-                                            val parts = paired.split('|')
-                                            onInsertPairedSymbol(parts[0], parts[1])
-                                        } else {
-                                            onCommitSecondarySymbol(label)
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = railFontSize,
-                                    fontWeight = FontWeight.Medium,
-                                    color = palette.keyTextPrimary,
-                                    maxLines = 1,
-                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                                )
-                            }
-                            if (index < T9_IDLE_PUNCTUATIONS.lastIndex) {
-                                HorizontalDivider(
-                                    thickness = 0.5.dp,
-                                    color = palette.keyBorder.copy(alpha = 0.55f)
-                                )
-                            }
+                                    .height(itemCellHeight)
+                            )
                         }
                     }
                 }
@@ -1279,13 +1364,19 @@ private fun T9DigitCharKey(
             }
 
             // Center main letters / delimiter label
+            val baseMainSp = when {
+                spec.isDelimiterKey -> 15.8f
+                primaryText.length >= 4 && metrics.keyFontScale > 1.05f -> 16.8f
+                else -> 18.5f
+            }
             Text(
                 text = primaryText,
-                fontSize = ((if (spec.isDelimiterKey) 15.8f else 18.5f) * metrics.keyFontScale).sp,
+                fontSize = (baseMainSp * metrics.keyFontScale).sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (spec.isDelimiterKey && isComposing) palette.primaryMicSolid else palette.keyTextPrimary,
                 maxLines = 1,
-                letterSpacing = if (spec.isDelimiterKey) 0.sp else 0.6.sp,
+                softWrap = false,
+                letterSpacing = if (spec.isDelimiterKey || primaryText.length >= 4) 0.sp else 0.6.sp,
                 style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -1867,13 +1958,21 @@ private fun T9ActionKey(
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
+        val density = LocalDensity.current
+        val resolvedFontSize = (fontSizeSp.toFloat() * metrics.keyFontScale).sp
+        val isSinglePunct = label.length == 1 && label[0] in "，。、：；"
+        val opticalDxPx = if (isSinglePunct) {
+            val fPx = with(density) { resolvedFontSize.toPx() }
+            remember(label, fPx) { computeOpticalHorizontalCenterOffsetPx(label, fPx) }
+        } else 0f
         Text(
             text = label,
-            fontSize = (fontSizeSp.toFloat() * metrics.keyFontScale).sp,
+            fontSize = resolvedFontSize,
             fontWeight = fontWeight,
             color = contentColor,
             maxLines = 1,
-            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+            modifier = Modifier.graphicsLayer { translationX = opticalDxPx }
         )
     }
 }

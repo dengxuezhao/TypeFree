@@ -165,18 +165,16 @@ class TypeFreeKeyCoordinator(
     }
 
     fun updateSlashSnippets(entries: List<SlashSnippetEntry>) {
-        slashSnippetEntries = entries.mapNotNull { entry ->
+        val cleaned = entries.mapNotNull { entry ->
+            if (entry.content.isEmpty()) return@mapNotNull null
             val cleanCode = entry.code.trim().trimStart('/', ';', '；').lowercase(Locale.ROOT)
-            if (cleanCode.isEmpty() || entry.content.isEmpty()) {
-                null
-            } else {
-                SlashSnippetEntry(
-                    code = cleanCode,
-                    title = entry.title.trim(),
-                    content = entry.content
-                )
-            }
+            SlashSnippetEntry(
+                code = cleanCode,
+                title = entry.title.trim(),
+                content = entry.content
+            )
         }
+        slashSnippetEntries = cleaned.filter { it.code.isNotEmpty() } + cleaned.filter { it.code.isEmpty() }
     }
 
     @JvmOverloads
@@ -990,6 +988,12 @@ class TypeFreeKeyCoordinator(
             rimePort.currentFrame(maxCandidates)
         }
         val slots = buildCandidateSlots(frame)
+        val hasExactRimeMatch = frame.candidates.any { (_, comment) -> !isCompletionComment(comment) }
+        val rimePageReachedCompletions = frame.candidates.any { (_, comment) -> isCompletionComment(comment) }
+        val completionsExhaustedOrSuppressed = rimePageReachedCompletions && (
+            shouldSuppressFixedLengthCompletions(hasExactRimeMatch) ||
+                (naturalContinuationEnabled && !hasExactRimeMatch && slots.size >= naturalContinuationLimit)
+            )
         val isOrqActive = rawBuffer == "orq" && activeDirectCandidates.isNotEmpty()
         val badge = when {
             rawBuffer == "ofi" || rawBuffer.contains('`') -> CoordinatorModeBadge.REVERSE_LOOKUP
@@ -1003,7 +1007,7 @@ class TypeFreeKeyCoordinator(
             preedit = frame.preedit.ifEmpty { rawBuffer },
             badge = badge,
             candidates = slots.map { it.candidate },
-            hasMoreCandidates = frame.hasMore,
+            hasMoreCandidates = frame.hasMore && !completionsExhaustedOrSuppressed,
             isOrqDateActive = isOrqActive,
             orqDateOffsetDays = if (isOrqActive) orqDateOffsetDays else 0
         )
@@ -1017,6 +1021,7 @@ class TypeFreeKeyCoordinator(
             val exact = ArrayList<SlashSnippetEntry>()
             val prefix = ArrayList<SlashSnippetEntry>()
             for (entry in slashSnippetEntries) {
+                if (entry.code.isEmpty()) continue
                 if (entry.code == query) {
                     exact.add(entry)
                 } else if (entry.code.startsWith(query)) {
@@ -1029,7 +1034,7 @@ class TypeFreeKeyCoordinator(
             EnhancedCandidate(
                 displayText = entry.title.ifBlank { entry.content },
                 commitText = entry.content,
-                codeHint = "/${entry.code}",
+                codeHint = if (entry.code.isNotEmpty()) "/${entry.code}" else "📌常用",
                 action = CommitAction.PlainText(entry.content, fromRimeNative = false)
             )
         }
@@ -1128,15 +1133,14 @@ class TypeFreeKeyCoordinator(
         }
 
         val isSyntheticRimeFrame = syntheticRimeCandidatesOverride != null
-        val suppressFixedShapeCompletions = profile.archetype == SchemaArchetype.FIXED_SHAPECODE &&
-            (!naturalContinuationEnabled || hasExactRimeMatch)
+        val suppressFixedLengthCompletions = shouldSuppressFixedLengthCompletions(hasExactRimeMatch)
         val capRimeCompletions = naturalContinuationEnabled && !hasExactRimeMatch
         var continuationCount = validNats.size
         rawRime.forEachIndexed { origIdx, (txt, comment) ->
             if (txt in blocked) return@forEachIndexed
             if (singleCharMode && !Utf8Safety.isSingleCharacter(txt)) return@forEachIndexed
             val isComp = isCompletionComment(comment)
-            if (suppressFixedShapeCompletions && isComp) {
+            if (suppressFixedLengthCompletions && isComp) {
                 return@forEachIndexed
             }
             if (capRimeCompletions && isComp && continuationCount >= naturalContinuationLimit) {
@@ -1325,9 +1329,23 @@ class TypeFreeKeyCoordinator(
         return ranked
     }
 
+    private fun shouldSuppressFixedLengthCompletions(hasExactRimeMatch: Boolean): Boolean {
+        val isFixedLengthCodetable = profile.archetype == SchemaArchetype.FIXED_SHAPECODE ||
+            profile.archetype == SchemaArchetype.FIXED_YINXING
+        if (!isFixedLengthCodetable) return false
+        val isExtendedPrefix = profile.archetype == SchemaArchetype.FIXED_YINXING &&
+            isExtendedGuardBuffer(rawBuffer)
+        if (isExtendedPrefix) return false
+        return !naturalContinuationEnabled || hasExactRimeMatch || rawBuffer.length < 2
+    }
+
     private fun isCompletionComment(comment: String): Boolean {
         val c = comment.trim()
-        return c.startsWith("~") || c.startsWith("〔~")
+        return c.startsWith("~") ||
+            c.startsWith("〔~") ||
+            c.startsWith("[~") ||
+            c.startsWith("(~") ||
+            c.startsWith("（~")
     }
 
     private fun filterRimeCandidates(rawList: List<Pair<String, String>>): List<Pair<String, String>> {

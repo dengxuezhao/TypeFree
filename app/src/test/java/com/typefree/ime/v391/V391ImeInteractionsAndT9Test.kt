@@ -550,4 +550,165 @@ class V391ImeInteractionsAndT9Test {
             xmlText.contains("android:supportsInlineSuggestions=\"true\"")
         )
     }
+
+    private class FakeT9RimeClient : com.typefree.rime.RimeSessionClient {
+        override val isNativeLoaded: Boolean = false
+        override var isDeployed: Boolean = true
+        override var activeSchemaId: String = "t9"
+            private set
+        override val wordCount: Int = 1000
+        override var pageSize: Int = 24
+        private val rawBuf = StringBuilder()
+
+        override fun initialize(sharedDataDir: String, userDataDir: String): Boolean = true
+        override fun deploy(schemaId: String): Boolean {
+            activeSchemaId = schemaId
+            return true
+        }
+        override fun selectSchema(schemaId: String): Boolean {
+            activeSchemaId = schemaId
+            rawBuf.clear()
+            return true
+        }
+        override fun processKey(keyCode: Int, mask: Int): Boolean {
+            if (keyCode == com.typefree.rime.RimeBridge.XK_BackSpace) {
+                if (rawBuf.isNotEmpty()) rawBuf.deleteCharAt(rawBuf.length - 1)
+                return true
+            }
+            rawBuf.append(keyCode.toChar())
+            return true
+        }
+        override fun processKeyText(keys: String): com.typefree.rime.RimeContextSnapshot {
+            rawBuf.clear()
+            rawBuf.append(keys)
+            return getContext(pageSize)
+        }
+        override fun getContext(maxCandidates: Int): com.typefree.rime.RimeContextSnapshot {
+            val raw = rawBuf.toString()
+            if (raw.isEmpty()) return com.typefree.rime.RimeContextSnapshot()
+            return com.typefree.rime.RimeContextSnapshot(
+                preedit = raw,
+                rawInput = raw,
+                candidates = listOf(com.typefree.rime.RimeCandidate("测试$raw")),
+                hasMore = false
+            )
+        }
+        override fun selectCandidate(index: Int): String? {
+            val out = getContext(pageSize).candidates.getOrNull(index)?.text ?: return null
+            rawBuf.clear()
+            return out
+        }
+        override fun commitComposition(): String? = selectCandidate(0)
+        override fun getCommit(): String? = null
+        override fun clearComposition() {
+            rawBuf.clear()
+        }
+        override fun setOption(option: String, value: Boolean) {}
+        override fun getOption(option: String): Boolean = false
+        override fun syncUserData(): Boolean = true
+        override fun getVersion(): String = "1.17.0-test"
+    }
+
+    @Test
+    fun `T9 slash trigger folds digits to snippet codes without polluting normal typing and migrates pinned clips`() {
+        // 1. T9 left rail exposes `/` on first screen (4th slot) while preserving top-3 `，`, `。`, `@`
+        assertEquals(listOf("，", "。", "@", "/"), T9_IDLE_PUNCTUATIONS.take(4).map { it.first })
+
+        // 2. T9 RimeInputEngine `/` + digit folding (`/99` -> `/yx`, `/39` -> `/dz`, `/` -> coded + uncoded, `//` -> `/`)
+        val fakeBridge = FakeT9RimeClient()
+        val engine = com.typefree.ime.ime.engine.RimeInputEngine(
+            rimeBridge = fakeBridge,
+            initialScheme = InputScheme.RIME_T9_PINYIN
+        )
+        engine.updateSnippets(
+            listOf(
+                com.typefree.ime.data.SnippetEntry(
+                    id = "s_email",
+                    title = "工作邮箱",
+                    flypyCode = "/yx",
+                    content = "dev@typefree.space",
+                    enabled = true
+                ),
+                com.typefree.ime.data.SnippetEntry(
+                    id = "s_addr",
+                    title = "收货地址",
+                    flypyCode = "/dz",
+                    content = "北京市海淀区中关村",
+                    enabled = true
+                ),
+                com.typefree.ime.data.SnippetEntry(
+                    id = "s_uncoded",
+                    title = "",
+                    flypyCode = "",
+                    content = "这是一条无编码常用语",
+                    enabled = true
+                )
+            )
+        )
+
+        // Normal T9 typing `99` must NOT inject snippets (strictly explicit `/` or `;` only)
+        engine.onKey(com.typefree.ime.ime.engine.KeyInput.CharKey('9'))
+        engine.onKey(com.typefree.ime.ime.engine.KeyInput.CharKey('9'))
+        assertFalse(
+            "Normal T9 digit typing without `/` must never inject snippet candidates",
+            engine.state.value.candidates.any { it.text == "dev@typefree.space" }
+        )
+        engine.clear()
+
+        // Bare `/` lists coded snippets first, followed by uncoded common phrases
+        engine.onKey(com.typefree.ime.ime.engine.KeyInput.CharKey('/'))
+        assertEquals(
+            listOf("dev@typefree.space", "北京市海淀区中关村", "这是一条无编码常用语"),
+            engine.state.value.candidates.map { it.text }
+        )
+
+        // Typing `9` (`WXYZ`) then `9` (`WXYZ`) under `/` matches `/yx` ("dev@typefree.space")
+        engine.onKey(com.typefree.ime.ime.engine.KeyInput.CharKey('9'))
+        assertEquals(listOf("dev@typefree.space"), engine.state.value.candidates.map { it.text })
+        engine.onKey(com.typefree.ime.ime.engine.KeyInput.CharKey('9'))
+        assertEquals("/99", engine.state.value.rawCode)
+        assertEquals(listOf("dev@typefree.space"), engine.state.value.candidates.map { it.text })
+
+        // Backspace steps `/99` -> `/9` -> `/`, then typing `/` commits literal `"/"`
+        engine.onKey(com.typefree.ime.ime.engine.KeyInput.Backspace())
+        assertEquals("/9", engine.state.value.rawCode)
+        engine.onKey(com.typefree.ime.ime.engine.KeyInput.Backspace())
+        assertEquals("/", engine.state.value.rawCode)
+        val doubleSlashRes = engine.onKey(com.typefree.ime.ime.engine.KeyInput.CharKey('/'))
+        assertEquals(com.typefree.ime.ime.engine.EngineResult.Commit("/", remainComposing = false), doubleSlashRes)
+
+        // `/39` folds `3 (DEF)` + `9 (WXYZ)` -> `/dz` ("北京市海淀区中关村") and Space commits it
+        engine.onKey(com.typefree.ime.ime.engine.KeyInput.CharKey('/'))
+        engine.onKey(com.typefree.ime.ime.engine.KeyInput.CharKey('3'))
+        engine.onKey(com.typefree.ime.ime.engine.KeyInput.CharKey('9'))
+        val commitAddr = engine.onKey(com.typefree.ime.ime.engine.KeyInput.Space)
+        assertEquals(com.typefree.ime.ime.engine.EngineResult.Commit("北京市海淀区中关村", remainComposing = false), commitAddr)
+
+        // 3. Legacy pinned clipboard auto-migration & clipboardRetention pruning
+        val kv = com.typefree.ime.data.InMemoryKeyValueStore()
+        val vault = com.typefree.ime.data.SecretVault.inMemory()
+        kv.putString(
+            "clipboard_v1",
+            """[{"id":"legacy_p1","text":"旧版置顶税号91110108","timestamp":1000,"isPinned":true,"pinOrder":1},{"id":"old_tmp","text":"三天前临时复制","timestamp":1000,"isPinned":false,"pinOrder":0}]"""
+        )
+        val repo = com.typefree.ime.data.AppRepository(appContext = null, publicStore = kv, secretVault = vault)
+        assertTrue(
+            "Legacy pinned clipboard item must seamlessly migrate into unified common phrases",
+            repo.settings.value.snippets.any { it.content == "旧版置顶税号91110108" && it.enabled }
+        )
+        assertFalse(
+            "Demoted clipboard history must no longer hold split isPinned=true state",
+            repo.clipboardItems.value.any { it.isPinned }
+        )
+
+        // Switching clipboardRetention to HOURS_24 prunes old temporary clips while preserving common phrases
+        repo.updateSettings { it.copy(clipboardRetention = com.typefree.ime.data.HistoryRetention.HOURS_24) }
+        assertTrue(repo.clipboardItems.value.isEmpty())
+        assertTrue(repo.settings.value.snippets.any { it.content == "旧版置顶税号91110108" })
+
+        // 4. T9 left rail 3D keycap surface & CJK punctuation optical centering
+        assertTrue(com.typefree.ime.ime.computeOpticalHorizontalCenterOffsetPx("，", 48f) > 4f)
+        assertTrue(com.typefree.ime.ime.computeOpticalHorizontalCenterOffsetPx("。", 48f) > 4f)
+        assertEquals(0f, com.typefree.ime.ime.computeOpticalHorizontalCenterOffsetPx("@", 48f), 1.5f)
+    }
 }

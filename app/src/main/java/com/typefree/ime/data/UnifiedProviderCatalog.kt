@@ -293,9 +293,25 @@ object UnifiedProviderCatalog {
         return merged
     }
 
+    private fun isLocalLlmPresetOrEndpoint(llm: LlmConfig): Boolean {
+        val preset = llm.presetId.trim().lowercase()
+        return preset == "ollama" ||
+            preset.startsWith("local_") ||
+            preset.contains("offline") ||
+            isLocalUrl(llm.baseUrl)
+    }
+
+    private fun isLocalSttPresetOrEndpoint(stt: SttConfig): Boolean {
+        val preset = stt.presetId.trim().lowercase()
+        return preset.startsWith("local_") ||
+            preset.contains("offline") ||
+            isLocalUrl(stt.baseUrl)
+    }
+
     /**
      * Updates a provider's credential in the unified vault and immediately syncs active
-     * STT / LLM / Multimodal configs that point to this provider.
+     * STT / LLM / Multimodal configs that point to this provider, as well as
+     * unconfigured initial STT / LLM slots when this provider supports that capability.
      */
     fun updateProviderCredential(
         settings: AppSettings,
@@ -303,19 +319,42 @@ object UnifiedProviderCatalog {
     ): AppSettings {
         val vault = hydrateVaultFromSettings(settings).toMutableMap()
         vault[updated.providerId] = updated
+        val spec = specFor(updated.providerId)
 
         val activeSttProvider = inferSttProviderId(settings.sttConfig)
-        val nextStt = if (activeSttProvider == updated.providerId) {
-            syncSttWithVault(settings.sttConfig, updated.providerId, updated)
-        } else {
-            settings.sttConfig
+        val sttIsUnconfigured = !isLocalSttPresetOrEndpoint(settings.sttConfig) &&
+            settings.sttConfig.apiKey.isBlank() &&
+            !isCredentialReady(activeSttProvider, vault[activeSttProvider])
+        val nextStt = when {
+            activeSttProvider == updated.providerId ->
+                syncSttWithVault(settings.sttConfig, updated.providerId, updated)
+            sttIsUnconfigured && spec.supportsStt && isCredentialReady(updated.providerId, updated) ->
+                buildSttConfigForProvider(settings.sttConfig, updated.providerId, updated)
+            else -> settings.sttConfig
         }
 
         val activeLlmProvider = inferLlmProviderId(settings.llmConfig)
-        val nextLlm = if (activeLlmProvider == updated.providerId) {
-            syncLlmWithVault(settings.llmConfig, updated.providerId, updated)
+        val activeLlmCred = vault[activeLlmProvider]
+        val activeLlmVaultBlank = if (activeLlmProvider == ID_VOLCENGINE) {
+            activeLlmCred?.apiKey.isNullOrBlank() && activeLlmCred?.sttApiKey.isNullOrBlank()
         } else {
-            settings.llmConfig
+            activeLlmCred?.apiKey.isNullOrBlank()
+        }
+        val updatedLlmKey = if (updated.providerId == ID_VOLCENGINE) {
+            updated.apiKey.ifBlank { updated.sttApiKey }
+        } else {
+            updated.apiKey
+        }
+        val llmIsUnconfigured = !isLocalLlmPresetOrEndpoint(settings.llmConfig) &&
+            settings.llmConfig.apiKey.isBlank() &&
+            activeLlmVaultBlank
+        val nextLlm = when {
+            activeLlmProvider == updated.providerId &&
+                !settings.llmConfig.presetId.startsWith("local_", ignoreCase = true) ->
+                syncLlmWithVault(settings.llmConfig, updated.providerId, updated)
+            llmIsUnconfigured && spec.supportsLlm && updatedLlmKey.isNotBlank() ->
+                buildLlmConfigForProvider(settings.llmConfig, updated.providerId, updated)
+            else -> settings.llmConfig
         }
 
         val activeMmProvider = inferMultimodalProviderId(settings.multimodalConfig)
@@ -491,6 +530,8 @@ object UnifiedProviderCatalog {
                         )
                         if (fallbackSttId != null) {
                             selectSttProvider(baseUpdated, fallbackSttId)
+                        } else if (inferSttProviderId(baseUpdated.sttConfig) == ID_DEEPSEEK) {
+                            baseUpdated.copy(sttConfig = SttConfig())
                         } else {
                             baseUpdated
                         }
@@ -520,35 +561,37 @@ object UnifiedProviderCatalog {
         }
     }
 
-    fun selectSttProvider(settings: AppSettings, providerId: String): AppSettings {
-        val vault = hydrateVaultFromSettings(settings)
-        val cred = vault[providerId] ?: ProviderCredential(providerId)
+    private fun buildSttConfigForProvider(
+        current: SttConfig,
+        providerId: String,
+        cred: ProviderCredential
+    ): SttConfig {
         val spec = specFor(providerId)
-        val nextStt = when (providerId) {
-            ID_GOOGLE -> settings.sttConfig.copy(
+        return when (providerId) {
+            ID_GOOGLE -> current.copy(
                 presetId = "gemini_live_ws",
                 protocol = SttProtocol.GEMINI_LIVE_WS,
-                baseUrl = resolveGoogleSttBaseUrl(settings.sttConfig, cred),
+                baseUrl = resolveGoogleSttBaseUrl(current, cred),
                 apiKey = cred.apiKey,
                 model = spec.defaultSttModel
             )
-            ID_ALIYUN -> settings.sttConfig.copy(
+            ID_ALIYUN -> current.copy(
                 presetId = "aliyun_asr_ws",
                 protocol = SttProtocol.ALIYUN_DASHSCOPE_WS,
                 baseUrl = "wss://dashscope.aliyuncs.com/api-ws/v1/inference",
                 apiKey = cred.apiKey,
                 model = spec.defaultSttModel
             )
-            ID_VOLCENGINE -> settings.sttConfig.copy(
+            ID_VOLCENGINE -> current.copy(
                 presetId = "volcengine_sauc_ws",
                 protocol = SttProtocol.VOLCENGINE_SAUC_WS,
                 baseUrl = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async",
                 apiKey = cred.sttApiKey.ifBlank { cred.apiKey },
                 appId = cred.appId,
-                resourceId = settings.sttConfig.resourceId.ifBlank { "volc.seedasr.sauc.duration" },
+                resourceId = current.resourceId.ifBlank { "volc.seedasr.sauc.duration" },
                 model = spec.defaultSttModel
             )
-            ID_SILICONFLOW -> settings.sttConfig.copy(
+            ID_SILICONFLOW -> current.copy(
                 presetId = "siliconflow",
                 protocol = SttProtocol.OPENAI_HTTP,
                 baseUrl = spec.defaultBaseUrl,
@@ -557,7 +600,7 @@ object UnifiedProviderCatalog {
             )
             ID_DEEPSEEK -> {
                 val rawUrl = cred.customBaseUrl.ifBlank { EndpointResolver.DEFAULT_DEEPSEEK_ASR_URL }
-                settings.sttConfig.copy(
+                current.copy(
                     presetId = "deepseek_asr",
                     protocol = SttProtocol.OPENAI_HTTP,
                     baseUrl = EndpointResolver.resolveSttEndpoint(rawUrl),
@@ -565,7 +608,7 @@ object UnifiedProviderCatalog {
                     model = spec.defaultSttModel.ifBlank { "deepseek-asr" }
                 )
             }
-            else -> settings.sttConfig.copy(
+            else -> current.copy(
                 presetId = "custom_stt",
                 protocol = SttProtocol.OPENAI_HTTP,
                 baseUrl = cred.customBaseUrl.ifBlank { spec.defaultBaseUrl },
@@ -573,6 +616,46 @@ object UnifiedProviderCatalog {
                 model = spec.defaultSttModel
             )
         }
+    }
+
+    private fun buildLlmConfigForProvider(
+        current: LlmConfig,
+        providerId: String,
+        cred: ProviderCredential
+    ): LlmConfig {
+        val spec = specFor(providerId)
+        val presetId = when (providerId) {
+            ID_GOOGLE -> "gemini_llm"
+            ID_ALIYUN -> "aliyun_bailian"
+            ID_VOLCENGINE -> "doubao"
+            ID_SILICONFLOW -> "siliconflow_llm"
+            ID_DEEPSEEK -> "deepseek"
+            else -> "openai_llm"
+        }
+        val baseUrl = when {
+            providerId == ID_DEEPSEEK && cred.customBaseUrl.isNotBlank() ->
+                cred.customBaseUrl.removeSuffix("/tools/asr").trimEnd('/').ifBlank { spec.defaultBaseUrl }
+            spec.supportsCustomBaseUrl && cred.customBaseUrl.isNotBlank() -> cred.customBaseUrl
+            else -> spec.defaultBaseUrl
+        }
+        val key = if (providerId == ID_VOLCENGINE) {
+            cred.apiKey.ifBlank { cred.sttApiKey }
+        } else {
+            cred.apiKey
+        }
+        return current.copy(
+            presetId = presetId,
+            baseUrl = baseUrl,
+            apiKey = key,
+            model = spec.defaultLlmModel
+        )
+    }
+
+    fun selectSttProvider(settings: AppSettings, providerId: String): AppSettings {
+        val vault = hydrateVaultFromSettings(settings)
+        val cred = vault[providerId] ?: ProviderCredential(providerId)
+        val spec = specFor(providerId)
+        val nextStt = buildSttConfigForProvider(settings.sttConfig, providerId, cred)
         val nextLlm = when {
             providerId == ID_GOOGLE && settings.llmConfig.apiKey.isBlank() -> {
                 settings.llmConfig.copy(
@@ -602,31 +685,7 @@ object UnifiedProviderCatalog {
     fun selectLlmProvider(settings: AppSettings, providerId: String): AppSettings {
         val vault = hydrateVaultFromSettings(settings)
         val cred = vault[providerId] ?: ProviderCredential(providerId)
-        val spec = specFor(providerId)
-        val presetId = when (providerId) {
-            ID_GOOGLE -> "gemini_llm"
-            ID_ALIYUN -> "aliyun_bailian"
-            ID_VOLCENGINE -> "doubao"
-            ID_SILICONFLOW -> "siliconflow_llm"
-            ID_DEEPSEEK -> "deepseek"
-            else -> "openai_llm"
-        }
-        val baseUrl = if (spec.supportsCustomBaseUrl && cred.customBaseUrl.isNotBlank()) {
-            cred.customBaseUrl
-        } else {
-            spec.defaultBaseUrl
-        }
-        val key = if (providerId == ID_VOLCENGINE) {
-            cred.apiKey.ifBlank { cred.sttApiKey }
-        } else {
-            cred.apiKey
-        }
-        val nextLlm = settings.llmConfig.copy(
-            presetId = presetId,
-            baseUrl = baseUrl,
-            apiKey = key,
-            model = spec.defaultLlmModel
-        )
+        val nextLlm = buildLlmConfigForProvider(settings.llmConfig, providerId, cred)
         return settings.copy(providerVault = vault, llmConfig = nextLlm)
     }
 

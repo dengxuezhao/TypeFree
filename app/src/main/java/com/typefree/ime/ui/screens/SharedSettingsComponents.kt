@@ -676,17 +676,20 @@ fun SharedSnippetEditorDialog(
     var expandedContent by rememberSaveable { mutableStateOf(initialSnippet?.content.orEmpty()) }
 
     val normCode = SnippetMatcher.normalizeFlypyCode(flypyCode)
-    val hasAnyTrigger = voiceTriggers.trim().isNotEmpty() || normCode.isNotEmpty()
-    val canSave = expandedContent.trim().isNotEmpty() && hasAnyTrigger
+    val t9Digits = if (normCode.startsWith("/") && normCode.length > 1) {
+        val d = com.typefree.ime.ime.engine.T9PinyinHelper.syllableToDigits(normCode.removePrefix("/"))
+        if (d.isNotEmpty()) "/$d" else ""
+    } else ""
+    val canSave = expandedContent.trim().isNotEmpty()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
                 if (initialSnippet == null) {
-                    tr("新建 `/` 编码短语", "New `/` Snippet", "新增 `/` 編碼片語")
+                    tr("新建常用语", "New Common Phrase", "新增常用語")
                 } else {
-                    tr("编辑 `/` 编码短语", "Edit `/` Snippet", "編輯 `/` 編碼片語")
+                    tr("编辑常用语", "Edit Common Phrase", "編輯常用語")
                 }
             )
         },
@@ -698,13 +701,40 @@ fun SharedSnippetEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
+                    value = expandedContent,
+                    onValueChange = { expandedContent = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 6,
+                    shape = RoundedCornerShape(12.dp),
+                    label = { Text(tr("常用语正文 *", "Phrase Content *", "常用語內文 *")) },
+                    placeholder = { Text(tr("输入要点选粘贴或触发上屏的完整内容…", "Enter the full text to paste or expand…", "輸入要點選貼上或觸發上屏的完整內容…")) }
+                )
+
+                OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
-                    label = { Text(tr("短语名称", "Snippet Title", "片語名稱")) },
+                    label = { Text(tr("备注名称（选填）", "Label (optional)", "備註名稱（選填）")) },
                     placeholder = { Text(tr("如：工作邮箱、默认收货地址", "e.g. Work Email, Shipping Address", "如：工作信箱、預設收件地址")) }
+                )
+
+                OutlinedTextField(
+                    value = flypyCode,
+                    onValueChange = { flypyCode = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    label = { Text(tr("编码快捷码（选填，如 `/yx`、`/dz`）", "Shortcut Code (optional, e.g. `/yx`, `/dz`)", "編碼快捷碼（選填，如 `/yx`、`/dz`）")) },
+                    placeholder = { Text(tr("留空仅在面板点选；填 /yx 后九键敲 /99 也能出", "Leave blank for tap-only; /yx also matches /99 on 9-key", "留空僅在面板點選；填 /yx 後九鍵敲 /99 也能出")) },
+                    supportingText = if (normCode.isNotEmpty()) {
+                        {
+                            val suffix = if (t9Digits.isNotEmpty()) "（九键敲 $t9Digits）" else ""
+                            Text(tr("将保存为：$normCode$suffix", "Saved as: $normCode", "將儲存為：$normCode$suffix"))
+                        }
+                    } else null
                 )
 
                 OutlinedTextField(
@@ -716,39 +746,13 @@ fun SharedSnippetEditorDialog(
                     label = { Text(tr("语音触发口令（逗号分隔，选填）", "Voice Triggers (comma-separated, optional)", "語音觸發口令（逗號分隔，選填）")) },
                     placeholder = { Text(tr("如：发我的邮箱, 我的工作邮箱", "e.g. send my email, my work email", "如：發我的信箱, 我的工作信箱")) }
                 )
-
-                OutlinedTextField(
-                    value = flypyCode,
-                    onValueChange = { flypyCode = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    label = { Text(tr("编码快捷码（`/` 引导，如 `/sd`、`/yx`，选填）", "Shortcut Code (`/` prefix, e.g. `/sd`, `/yx`, optional)", "編碼快捷碼（`/` 引導，如 `/sd`、`/yx`，選填）")) },
-                    placeholder = { Text(tr("如：/yx、/dz、/sd（旧版 ;xx 自动转 /xx）", "e.g. /yx, /dz, /sd (;xx auto-converts to /xx)", "如：/yx、/dz、/sd（舊版 ;xx 自動轉 /xx）")) },
-                    supportingText = if (normCode.isNotEmpty()) {
-                        { Text(tr("将保存为：$normCode", "Saved as: $normCode", "將儲存為：$normCode")) }
-                    } else null
-                )
-
-                OutlinedTextField(
-                    value = expandedContent,
-                    onValueChange = { expandedContent = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3,
-                    maxLines = 6,
-                    shape = RoundedCornerShape(12.dp),
-                    label = { Text(tr("展开后的完整正文 *", "Expanded Text *", "展開後的完整內文 *")) },
-                    placeholder = { Text(tr("输入命中后要直接上屏的完整内容…", "Enter the full text to insert when triggered…", "輸入命中後要直接上屏的完整內容…")) }
-                )
             }
         },
         confirmButton = {
             Button(
                 enabled = canSave,
                 onClick = {
-                    val cleanTitle = title.trim().ifBlank {
-                        normCode.ifBlank { voiceTriggers.trim().take(10) }
-                    }
+                    val cleanTitle = title.trim()
                     val base = initialSnippet ?: SnippetEntry(
                         title = cleanTitle,
                         voiceTriggers = "",

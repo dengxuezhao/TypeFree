@@ -878,6 +878,9 @@ class CodetableEnhancerQaSuiteTest {
             mgr1.setSubDictEnabled("flypy", "ext/medical", true)
             mgr1.setSubDictEnabled("flypy", "ext/legal", true)
             val yaml = File(tempDir, "flypy.custom.yaml").readText(StandardCharsets.UTF_8)
+            assertFalse("Must never emit unsupported librime `engine/translators/-` patch", yaml.contains("engine/translators/-"))
+            assertTrue(yaml.contains("\"custom_phraseQMZ/enable_user_dict\": false"))
+            assertTrue(yaml.contains("\"custom_phraseQMZ/dictionary\": \"\""))
             assertEquals(1, Regex(""""engine/translators/\+":""").findAll(yaml).count())
             assertTrue(yaml.contains("    - table_translator@ext_dict_0"))
             assertTrue(yaml.contains("    - table_translator@ext_dict_1"))
@@ -886,6 +889,23 @@ class CodetableEnhancerQaSuiteTest {
             assertFalse(mgr2.isSubDictEnabled("flypy_full", defaultEnabled = true, schemaId = "flypy"))
             assertTrue(mgr2.isSubDictEnabled("ext/medical", defaultEnabled = false, schemaId = "flypy"))
             assertTrue(mgr2.isSubDictEnabled("ext/legal", defaultEnabled = false, schemaId = "flypy"))
+
+            // Legacy broken `"engine/translators/-": table_translator@custom_phraseQMZ` must auto-heal on sync
+            File(tempDir, "flypy.custom.yaml").writeText(
+                "# legacy\npatch:\n  \"engine/translators/-\": table_translator@custom_phraseQMZ\n",
+                StandardCharsets.UTF_8
+            )
+            val mgr3 = SubDictToggleManager(tempDir)
+            assertFalse(mgr3.isSubDictEnabled("flypy_full", defaultEnabled = true, schemaId = "flypy"))
+            mgr3.syncPreparedFilesForSchema("flypy")
+            val healedYaml = File(tempDir, "flypy.custom.yaml").readText(StandardCharsets.UTF_8)
+            assertFalse(healedYaml.contains("engine/translators/-"))
+            assertTrue(healedYaml.contains("\"custom_phraseQMZ/enable_user_dict\": false"))
+
+            // Re-enabling flypy_full with no ext dicts emits valid empty map `patch: {}`
+            mgr3.setSubDictEnabled("flypy", "flypy_full", true)
+            val reenabledYaml = File(tempDir, "flypy.custom.yaml").readText(StandardCharsets.UTF_8)
+            assertTrue(reenabledYaml.contains("patch: {}"))
         } finally {
             tempDir.deleteRecursively()
         }

@@ -911,4 +911,261 @@ class XiaoheCodetableAcceptanceTest {
             assertEquals(InputScheme.RIME_PINYIN, upgradedRepo.settings.value.inputScheme)
         }
     }
+
+    @Test
+    fun `Disabling oqm flypy_full in real librime keeps main codetable decoding and mutes only full-code table`() {
+        val bridge = RimeBridge()
+        if (!bridge.isNativeLoaded) return
+
+        val tempRoot = Files.createTempDirectory("native_oqm_toggle_").toFile()
+        try {
+            val sharedDir = File(tempRoot, "shared").apply { mkdirs() }
+            val userDir = File(tempRoot, "user").apply { mkdirs() }
+            resolveMainRimeAssetsDir()?.copyRecursively(sharedDir, overwrite = true)
+
+            File(sharedDir, "flypy.schema.yaml").writeText(
+                """
+                schema:
+                  schema_id: flypy
+                  name: 小鹤音形
+                  version: "10.26"
+                engine:
+                  processors:
+                    - speller
+                    - selector
+                    - navigator
+                    - express_editor
+                  segmentors:
+                    - abc_segmentor
+                  translators:
+                    - table_translator
+                    - table_translator@custom_phraseQMZ
+                speller:
+                  alphabet: "abcdefghijklmnopqrstuvwxyz'"
+                  initials: "abcdefghijklmnopqrstuvwxyz"
+                  max_code_length: 4
+                translator:
+                  dictionary: flypy
+                  enable_charset_filter: false
+                  enable_sentence: false
+                  enable_completion: true
+                  enable_user_dict: false
+                custom_phraseQMZ:
+                  dictionary: ""
+                  user_dict: flypy_full
+                  db_class: stabledb
+                  enable_sentence: false
+                  enable_completion: false
+                  initial_quality: -1
+                """.trimIndent() + "\n",
+                StandardCharsets.UTF_8
+            )
+            File(sharedDir, "flypy.dict.yaml").writeText(
+                """
+                ---
+                name: flypy
+                version: "1.0"
+                sort: original
+                ...
+                小鹤	xnhe
+                你	n
+                """.trimIndent() + "\n",
+                StandardCharsets.UTF_8
+            )
+            File(sharedDir, "flypy_full.txt").writeText(
+                """
+                # Rime table
+                # coding: utf-8
+                #@/db_name	flypy_full
+                #@/db_type	stabledb
+                鹤全	hepn
+                """.trimIndent() + "\n",
+                StandardCharsets.UTF_8
+            )
+
+            val dm = RimeDataManager(sharedDir, userDir, bridge)
+            val initialState = dm.reloadActiveEnhancedSchemaSync("flypy")
+            assertTrue("Initial deploy must succeed, got $initialState", initialState is RimeDeploymentState.Ready)
+
+            // Both main dict and flypy_full decode before oqm is disabled
+            assertTrue(bridge.processKeyText("xnhe").candidates.any { it.text == "小鹤" })
+            assertTrue(bridge.processKeyText("hepn").candidates.any { it.text == "鹤全" })
+
+            // Disable oqm (`flypy_full`) and reload
+            val mgr = com.typefree.core.ime.importer.SubDictToggleManager(sharedDir, userDir)
+            assertFalse(mgr.toggleFullCodeDict("flypy"))
+            val disabledState = dm.reloadActiveEnhancedSchemaSync("flypy")
+            assertTrue("Reload after disabling oqm must succeed, got $disabledState", disabledState is RimeDeploymentState.Ready)
+
+            // Main codetable must still decode normally (never empty-code!) while flypy_full is muted
+            val mainAfterDisable = bridge.processKeyText("xnhe").candidates.map { it.text }
+            assertTrue("Main codetable broke after disabling oqm: $mainAfterDisable", "小鹤" in mainAfterDisable)
+            val fullAfterDisable = bridge.processKeyText("hepn").candidates.map { it.text }
+            assertFalse("flypy_full entry should be muted when oqm is disabled: $fullAfterDisable", "鹤全" in fullAfterDisable)
+
+            // Re-enable oqm (`flypy_full`) and reload
+            assertTrue(mgr.toggleFullCodeDict("flypy"))
+            val reenabledState = dm.reloadActiveEnhancedSchemaSync("flypy")
+            assertTrue("Reload after re-enabling oqm must succeed, got $reenabledState", reenabledState is RimeDeploymentState.Ready)
+            assertTrue(bridge.processKeyText("xnhe").candidates.any { it.text == "小鹤" })
+            assertTrue(bridge.processKeyText("hepn").candidates.any { it.text == "鹤全" })
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `inputSchemeLabel reflects selected double pinyin layout such as NATURAL instead of hardcoding Flypy`() {
+        assertEquals(
+            "自然码（整句）",
+            com.typefree.ime.i18n.AppStrings.inputSchemeLabel(
+                InputScheme.RIME_DOUBLE_PINYIN_FLYPY,
+                com.typefree.ime.i18n.AppLang.ZH_CN,
+                com.typefree.ime.data.DoublePinyinLayout.NATURAL
+            )
+        )
+        assertEquals(
+            "微软双拼（整句）",
+            com.typefree.ime.i18n.AppStrings.inputSchemeLabel(
+                InputScheme.RIME_DOUBLE_PINYIN_FLYPY,
+                com.typefree.ime.i18n.AppLang.ZH_CN,
+                com.typefree.ime.data.DoublePinyinLayout.MSPY
+            )
+        )
+        assertEquals(
+            "Double Pinyin (Ziranma)",
+            com.typefree.ime.i18n.AppStrings.inputSchemeLabel(
+                InputScheme.RIME_DOUBLE_PINYIN_FLYPY,
+                com.typefree.ime.i18n.AppLang.EN,
+                com.typefree.ime.data.DoublePinyinLayout.NATURAL
+            )
+        )
+    }
+
+    @Test
+    fun `Real native librime suppresses enable_completion flood on converted flypy for h, an, anf while preserving okhg`() {
+        val bridge = RimeBridge()
+        if (!bridge.isNativeLoaded) return
+
+        val tempRoot = Files.createTempDirectory("native_flypy_completion_suppress_").toFile()
+        try {
+            val sharedDir = File(tempRoot, "shared").apply { mkdirs() }
+            val userDir = File(tempRoot, "user").apply { mkdirs() }
+            resolveMainRimeAssetsDir()?.copyRecursively(sharedDir, overwrite = true)
+
+            // Third-party / Sogou-converted flypy schema with `enable_completion: true`
+            val convertedSchemaYaml = """
+                schema:
+                  schema_id: flypy
+                  name: 小鹤音形
+                  version: "10.9.converted"
+                engine:
+                  processors:
+                    - ascii_composer
+                    - speller
+                    - selector
+                    - navigator
+                    - express_editor
+                  segmentors:
+                    - ascii_segmentor
+                    - abc_segmentor
+                    - fallback_segmentor
+                  translators:
+                    - table_translator
+                speller:
+                  alphabet: "abcdefghijklmnopqrstuvwxyz"
+                  max_code_length: 4
+                  auto_select: true
+                translator:
+                  dictionary: flypy
+                  enable_charset_filter: false
+                  enable_sentence: false
+                  enable_completion: true
+                  enable_user_dict: false
+            """.trimIndent() + "\n"
+
+            val convertedDictYaml = buildString {
+                appendLine("---")
+                appendLine("name: flypy")
+                appendLine("version: \"1.0\"")
+                appendLine("sort: original")
+                appendLine("use_preset_vocabulary: false")
+                appendLine("...")
+                appendLine("和\th")
+                appendLine("化\th")
+                appendLine("哈\tha")
+                appendLine("何必\thb")
+                for (ch in 'c'..'z') {
+                    appendLine("鹤补$ch\th$ch")
+                }
+                appendLine("安\tan")
+                appendLine("按\tanf")
+                appendLine("按\tanfn")
+                appendLine("安抚\tanfu")
+                for (ch in 'a'..'z') {
+                    if (ch != 'f') appendLine("安补$ch\tan$ch")
+                }
+                // Populate >=25% two-brief multi-char phrase slots matching real Xiaohe YinXing (~41%)
+                for (c0 in 'b'..'g') {
+                    for (c1 in 'a'..'z') {
+                        appendLine("双词$c0$c1\t$c0$c1")
+                    }
+                }
+                appendLine("丁\tokhguu")
+            }
+
+            val zipBytes = ByteArrayOutputStream().use { baos ->
+                ZipOutputStream(baos, StandardCharsets.UTF_8).use { zos ->
+                    zos.putNextEntry(ZipEntry("flypy.schema.yaml"))
+                    zos.write(convertedSchemaYaml.toByteArray(StandardCharsets.UTF_8))
+                    zos.closeEntry()
+                    zos.putNextEntry(ZipEntry("flypy.dict.yaml"))
+                    zos.write(convertedDictYaml.toByteArray(StandardCharsets.UTF_8))
+                    zos.closeEntry()
+                }
+                baos.toByteArray()
+            }
+
+            val dm = RimeDataManager(sharedDir, userDir, bridge)
+            val imported = dm.importEnhancedSchemaPackageSync(ByteArrayInputStream(zipBytes))
+            assertEquals("flypy", imported.schemaId)
+            assertEquals(SchemaArchetype.FIXED_YINXING, dm.activeSchemaProfile.archetype)
+
+            val engine = CodetableEnhancedInputEngine(
+                rimeClient = bridge,
+                initialProfile = dm.activeSchemaProfile,
+                symbolTrie = dm.activeSymbolTrie,
+                briefIndex = dm.activeBriefIndex,
+                reverseLookupMap = dm.activeReverseLookupMap,
+                schemaDir = sharedDir
+            )
+
+            // 1) `h` -> strictly `[和, 化]` and `hasMore == false` despite >24 `~` completions in native librime
+            engine.onKey(KeyInput.CharKey('h'))
+            assertEquals(listOf("和", "化"), engine.state.value.candidates.map { it.text })
+            assertFalse("hasMore must be false for `h`", engine.state.value.hasMore)
+            engine.clear()
+
+            // 2) `an` -> strictly `[安]` and `hasMore == false`
+            engine.onKey(KeyInput.CharKey('a'))
+            engine.onKey(KeyInput.CharKey('n'))
+            assertEquals(listOf("安"), engine.state.value.candidates.map { it.text })
+            assertFalse("hasMore must be false for `an`", engine.state.value.hasMore)
+            engine.clear()
+
+            // 3) `anf` -> strictly `[按]` and `hasMore == false`
+            for (ch in "anf") engine.onKey(KeyInput.CharKey(ch))
+            assertEquals(listOf("按"), engine.state.value.candidates.map { it.text })
+            assertFalse("hasMore must be false for `anf`", engine.state.value.hasMore)
+            engine.clear()
+
+            // 4) `okhg` -> extended >4-code prefix still surfaces `丁` (`~uu`)
+            for (ch in "okhg") engine.onKey(KeyInput.CharKey(ch))
+            val okhgCands = engine.state.value.candidates
+            assertTrue("Expected `丁` for `okhg`, got $okhgCands", okhgCands.any { it.text == "丁" && it.codeHint.contains("~uu") })
+            engine.clear()
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }

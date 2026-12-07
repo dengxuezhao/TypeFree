@@ -49,42 +49,96 @@ object CandidateMerger {
         return snippets.mapNotNull { entry ->
             if (!entry.enabled || entry.content.isBlank()) return@mapNotNull null
             val normCode = SnippetMatcher.normalizeFlypyCode(entry.flypyCode)
-            if (normCode.isEmpty()) null else entry.copy(flypyCode = normCode)
+            entry.copy(flypyCode = normCode)
         }
+    }
+
+    private fun matchesSlashCode(
+        snippetCode: String,
+        queryCode: String,
+        exact: Boolean
+    ): Boolean {
+        if (!snippetCode.startsWith("/") || !queryCode.startsWith("/")) return false
+        val codeBody = snippetCode.removePrefix("/")
+        val queryBody = queryCode.removePrefix("/")
+        if (codeBody.isEmpty() || queryBody.isEmpty()) return false
+        if (exact) {
+            if (codeBody.length != queryBody.length) return false
+        } else {
+            if (codeBody.length <= queryBody.length) return false
+        }
+        for (i in queryBody.indices) {
+            val q = queryBody[i]
+            val c = codeBody[i]
+            val matched = (q == c) || (q in '2'..'9' && T9PinyinHelper.charToT9Digit(c) == q)
+            if (!matched) return false
+        }
+        return true
     }
 
     fun hasCustomSnippetContinuation(prefix: String, normalizedSnippets: List<SnippetEntry>): Boolean {
         if (prefix.isEmpty()) return false
+        if (prefix.startsWith("/")) {
+            if (prefix == "/") return normalizedSnippets.isNotEmpty()
+            return normalizedSnippets.any { matchesSlashCode(it.flypyCode, prefix, exact = false) }
+        }
         return normalizedSnippets.any {
-            it.flypyCode.length > prefix.length && it.flypyCode.startsWith(prefix)
+            it.flypyCode.isNotEmpty() && it.flypyCode.length > prefix.length && it.flypyCode.startsWith(prefix)
         }
     }
 
     fun exactSnippetsForCode(code: String, normalizedSnippets: List<SnippetEntry>): List<FlypyCandidate> {
         if (code.isEmpty()) return emptyList()
+        val hasDigits = code.startsWith("/") && code.any { it in '2'..'9' }
         return normalizedSnippets
-            .filter { it.flypyCode == code }
+            .filter { entry ->
+                entry.flypyCode.isNotEmpty() && (
+                    if (code.startsWith("/")) matchesSlashCode(entry.flypyCode, code, exact = true)
+                    else entry.flypyCode == code
+                )
+            }
             .map { entry ->
-                val hint = entry.title.trim().take(6).let { if (it.isNotEmpty()) "⚡$it" else "⚡短语" }
+                val titlePart = entry.title.trim().take(6)
+                val hint = when {
+                    hasDigits && titlePart.isNotEmpty() -> "${entry.flypyCode} ⚡$titlePart"
+                    hasDigits -> entry.flypyCode
+                    titlePart.isNotEmpty() -> "⚡$titlePart"
+                    else -> "⚡短语"
+                }
                 FlypyCandidate(text = entry.content, codeHint = hint)
             }
     }
 
     fun prefixSnippetsForCode(code: String, normalizedSnippets: List<SnippetEntry>): List<FlypyCandidate> {
         if (code == "/") {
-            return normalizedSnippets
+            val coded = normalizedSnippets
                 .filter { it.flypyCode.startsWith("/") }
                 .map { entry ->
                     val label = entry.title.trim().take(6)
                     val hint = if (label.isNotEmpty()) "${entry.flypyCode} $label" else entry.flypyCode
                     FlypyCandidate(text = entry.content, codeHint = hint)
                 }
+            val uncoded = normalizedSnippets
+                .filter { it.flypyCode.isEmpty() }
+                .map { entry ->
+                    val label = entry.title.trim().take(6)
+                    val hint = if (label.isNotEmpty()) "📌$label" else "📌常用"
+                    FlypyCandidate(text = entry.content, codeHint = hint)
+                }
+            return coded + uncoded
         }
         if (!(code.startsWith("/") || code.startsWith(";")) || code.length < 2) return emptyList()
         return normalizedSnippets
-            .filter { it.flypyCode.length > code.length && it.flypyCode.startsWith(code) }
+            .filter { entry ->
+                entry.flypyCode.isNotEmpty() && (
+                    if (code.startsWith("/")) matchesSlashCode(entry.flypyCode, code, exact = false)
+                    else entry.flypyCode.length > code.length && entry.flypyCode.startsWith(code)
+                )
+            }
             .map { entry ->
-                FlypyCandidate(text = entry.content, codeHint = entry.flypyCode)
+                val label = entry.title.trim().take(6)
+                val hint = if (label.isNotEmpty()) "${entry.flypyCode} $label" else entry.flypyCode
+                FlypyCandidate(text = entry.content, codeHint = hint)
             }
     }
 

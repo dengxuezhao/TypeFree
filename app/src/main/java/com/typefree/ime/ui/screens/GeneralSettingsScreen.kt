@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -317,7 +318,11 @@ internal object HapticSettingsUiHelper {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GeneralSettingsScreen(
-    repository: AppRepository
+    repository: AppRepository,
+    initialOpenClipboardManager: Boolean = false,
+    onConsumeOpenClipboardManager: () -> Unit = {},
+    pendingEditPhraseId: String? = null,
+    onConsumeEditPhraseId: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val appLang = LocalAppLanguage.current
@@ -339,6 +344,35 @@ fun GeneralSettingsScreen(
     }
 
     var showResetStatsConfirm by remember { mutableStateOf(false) }
+    var showClipboardManagerPage by rememberSaveable { mutableStateOf(initialOpenClipboardManager) }
+    var activeEditPhraseId by rememberSaveable { mutableStateOf(pendingEditPhraseId) }
+
+    LaunchedEffect(initialOpenClipboardManager, pendingEditPhraseId) {
+        if (initialOpenClipboardManager || !pendingEditPhraseId.isNullOrBlank()) {
+            showClipboardManagerPage = true
+            if (!pendingEditPhraseId.isNullOrBlank()) {
+                activeEditPhraseId = pendingEditPhraseId
+            }
+            onConsumeOpenClipboardManager()
+        }
+    }
+
+    BackHandler(enabled = showClipboardManagerPage) {
+        showClipboardManagerPage = false
+    }
+    if (showClipboardManagerPage) {
+        ClipboardAndPhrasesScreen(
+            repository = repository,
+            initialEditPhraseId = activeEditPhraseId,
+            onConsumeEditPhraseId = {
+                activeEditPhraseId = null
+                onConsumeEditPhraseId()
+            },
+            onBack = { showClipboardManagerPage = false }
+        )
+        return
+    }
+
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateDialogState by remember { mutableStateOf<SharedUpdateDialogState?>(null) }
     var availableUpdate by remember {
@@ -1021,7 +1055,7 @@ fun GeneralSettingsScreen(
                     }
 
                     PreferenceSwitchRow(
-                        title = tr("自动记录剪贴板历史", "Save Clipboard History", "自動記錄剪貼簿歷史"),
+                        title = tr("自动记录剪贴板历史", "Save Clipboard History", "自動記錄剪贴簿歷史"),
                         subtitle = tr(
                             "自动收纳最近 200 条复制文本，自动过滤密码管理器敏感内容",
                             "Keep up to 200 copied snippets locally; automatically skips password-manager secrets",
@@ -1032,6 +1066,23 @@ fun GeneralSettingsScreen(
                             repository.updateSettings { it.copy(clipboardEnabled = enabled) }
                         }
                     )
+
+                    FilledTonalButton(
+                        onClick = { showClipboardManagerPage = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = tr(
+                                "打开剪贴板与常用语管理（${settings.snippets.size} 条常用语） ›",
+                                "Open Clipboard & Phrases Manager (${settings.snippets.size} phrases) ›",
+                                "開啟剪貼簿與常用語管理（${settings.snippets.size} 條常用語） ›"
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 

@@ -1216,7 +1216,11 @@ private fun KeyboardSchemeAndLayoutPane(
                     }
 
                     SchemeIsolationKind.PINYIN_OR_DOUBLE_PINYIN -> {
-                        val pinyinLabel = AppStrings.inputSchemeLabel(settings.inputScheme, appLang)
+                        val pinyinLabel = AppStrings.inputSchemeLabel(
+                            settings.inputScheme,
+                            appLang,
+                            settings.doublePinyinLayout
+                        )
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
@@ -1860,7 +1864,11 @@ private fun KeyboardSchemeAndLayoutPane(
             rawDisplayName = customSchemaName ?: activeProfile.displayName,
             lang = appLang
         )
-        val pinyinLabel = AppStrings.inputSchemeLabel(settings.inputScheme, appLang)
+        val pinyinLabel = AppStrings.inputSchemeLabel(
+            settings.inputScheme,
+            appLang,
+            settings.doublePinyinLayout
+        )
         val (dialogTitle, tips) = when (isolationKind) {
             SchemeIsolationKind.XIAOHE_YINXING -> tr(
                 "小鹤音形手势速查",
@@ -2021,241 +2029,59 @@ private fun KeyboardGestureAndSnippetsPane(
 
 @Composable
 private fun LocalizedSlashSnippetsManagementSection(
-    repository: AppRepository,
+    @Suppress("UNUSED_PARAMETER") repository: AppRepository,
     snippets: List<SnippetEntry>
 ) {
     val context = LocalContext.current
-    val appLang = LocalAppLanguage.current
-    var showSnippetDialog by remember { mutableStateOf(false) }
-    var editingSnippet by remember { mutableStateOf<SnippetEntry?>(null) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var expandedAll by rememberSaveable { mutableStateOf(false) }
+    val enabledCount = snippets.count { it.enabled }
+    val codedCount = snippets.count { SnippetMatcher.normalizeFlypyCode(it.flypyCode).isNotEmpty() }
 
-    val filteredSnippets = remember(snippets, searchQuery) {
-        val q = searchQuery.trim()
-        if (q.isEmpty()) {
-            snippets
-        } else {
-            snippets.filter { s ->
-                s.title.contains(q, ignoreCase = true) ||
-                    s.flypyCode.contains(q, ignoreCase = true) ||
-                    s.content.contains(q, ignoreCase = true) ||
-                    s.voiceTriggers.contains(q, ignoreCase = true)
-            }
-        }
-    }
-    val visibleSnippets = if (expandedAll || searchQuery.isNotBlank() || filteredSnippets.size <= 6) {
-        filteredSnippets
-    } else {
-        filteredSnippets.take(6)
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.52f))
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { ClipboardAndPhrasesNavigator.openInHostApp(context) },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.52f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "${tr("/ 编码短语", "/ Slash Snippets", "/ 編碼短語")} (${snippets.count { it.enabled }}/${snippets.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    FilledTonalButton(
-                        onClick = {
-                            editingSnippet = null
-                            showSnippetDialog = true
-                        },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(tr("新建", "New", "新增"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
                 Text(
                     text = tr(
-                        "空闲态上滑句号（.）出 / 触发短码（如 /sd、/yx），亦可语音口令展开；点击下方卡片可编辑或删除",
-                        "Swipe up on '.' when idle to expand '/code' snippets (e.g. /sd, /yx) or trigger by voice; tap any card to edit",
-                        "空閒態上滑句號（.）出 / 觸發短碼（如 /sd、/yx），亦可語音口令展開；點擊下方卡片可編輯或刪除"
+                        "📌 常用语与 `/` 快捷码 ($enabledCount/${snippets.size})",
+                        "📌 Common Phrases & `/` Codes ($enabledCount/${snippets.size})",
+                        "📌 常用語與 `/` 快捷碼 ($enabledCount/${snippets.size})"
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = tr(
+                        "已绑码 $codedCount 条 · 26 键与九键均支持 `/` 引导展开，统一在「剪贴板与常用语」管理",
+                        "$codedCount coded · Works on 26-key & 9-key `/`, managed in Clipboard & Phrases",
+                        "已綁碼 $codedCount 筆 · 26 鍵與九鍵皆支援 `/` 引導展開"
                     ),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 17.sp
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-
-                if (snippets.size > 4) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        placeholder = {
-                            Text(
-                                tr("搜索短码、标题或内容…", "Search code, title, or text…", "搜尋短碼、標題或內容…"),
-                                fontSize = 12.sp
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        trailingIcon = if (searchQuery.isNotEmpty()) {
-                            {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = tr("清除", "Clear", "清除"),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        } else null,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                if (snippets.isEmpty()) {
-                    OutlinedButton(
-                        onClick = {
-                            repository.updateSettings {
-                                it.copy(snippets = DefaultPresets.defaultSnippets())
-                            }
-                            Toast.makeText(
-                                context,
-                                AppStrings.pick(appLang, "已载入示例短语模板", "Loaded starter snippet templates", "已載入範例短語範本"),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(tr("载入示例短语模板", "Load Sample Snippets", "載入範例短語範本"))
-                    }
-                } else if (visibleSnippets.isEmpty()) {
-                    Text(
-                        text = tr(
-                            "未找到匹配「$searchQuery」的编码短语",
-                            "No snippets matching \"$searchQuery\"",
-                            "找不到符合「$searchQuery」的編碼短語"
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 6.dp)
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        visibleSnippets.chunked(2).forEach { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                pair.forEach { snip ->
-                                    LocalizedCompactSnippetTile(
-                                        snippet = snip,
-                                        onToggleEnabled = { enabled ->
-                                            repository.updateSettings { curr ->
-                                                curr.copy(
-                                                    snippets = curr.snippets.map {
-                                                        if (it.id == snip.id) it.copy(enabled = enabled) else it
-                                                    }
-                                                )
-                                            }
-                                        },
-                                        onEdit = {
-                                            editingSnippet = snip
-                                            showSnippetDialog = true
-                                        },
-                                        onDelete = {
-                                            repository.updateSettings { curr ->
-                                                curr.copy(snippets = curr.snippets.filterNot { it.id == snip.id })
-                                            }
-                                            Toast.makeText(
-                                                context,
-                                                AppStrings.pick(appLang, "已删除短语「${snip.title}」", "Deleted snippet \"${snip.title}\"", "已刪除短語「${snip.title}」"),
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                if (pair.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-
-                        if (searchQuery.isBlank() && filteredSnippets.size > 6) {
-                            TextButton(
-                                onClick = { expandedAll = !expandedAll },
-                                modifier = Modifier.align(Alignment.CenterHorizontally)
-                            ) {
-                                Text(
-                                    text = if (expandedAll) {
-                                        tr("收起列表", "Show Less", "收起清單")
-                                    } else {
-                                        tr(
-                                            "展开全部 ${filteredSnippets.size} 条短语",
-                                            "Show All ${filteredSnippets.size} Snippets",
-                                            "展開全部 ${filteredSnippets.size} 條短語"
-                                        )
-                                    },
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                    }
-                }
             }
+            Text(
+                text = tr("前往管理 ›", "Manage ›", "前往管理 ›"),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
-    }
-
-    if (showSnippetDialog) {
-        LocalizedSnippetEditorDialog(
-            initialSnippet = editingSnippet,
-            onDismiss = { showSnippetDialog = false },
-            onSave = { saved ->
-                repository.updateSettings { curr ->
-                    val exists = curr.snippets.any { it.id == saved.id }
-                    val updated = if (exists) {
-                        curr.snippets.map { if (it.id == saved.id) saved else it }
-                    } else {
-                        listOf(saved) + curr.snippets
-                    }
-                    curr.copy(snippets = updated)
-                }
-                showSnippetDialog = false
-                Toast.makeText(
-                    context,
-                    if (editingSnippet == null) {
-                        AppStrings.pick(appLang, "已新建短语「${saved.title}」", "Created snippet \"${saved.title}\"", "已新增短語「${saved.title}」")
-                    } else {
-                        AppStrings.pick(appLang, "已更新短语「${saved.title}」", "Updated snippet \"${saved.title}\"", "已更新短語「${saved.title}」")
-                    },
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        )
     }
 }
 

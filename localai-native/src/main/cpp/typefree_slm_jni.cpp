@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -32,10 +33,18 @@ constexpr size_t kMaxPrefixCacheTotalBytes = 64u * 1024u * 1024u;
 constexpr size_t kMaxSinglePrefixBytes = 32u * 1024u * 1024u;
 constexpr int32_t kMinCachedPrefixTokens = 12;
 
+enum class PromptFamily {
+    CHATML_QWEN35 = 0,
+    GEMMA4_TURN = 1,
+};
+
 struct SlmSession {
     llama_model * model = nullptr;
     llama_context * ctx = nullptr;
     llama_adapter_lora * lora = nullptr;
+    PromptFamily prompt_family = PromptFamily::CHATML_QWEN35;
+    std::string model_arch;
+    float last_lora_scale = 1.0f;
     int32_t n_ctx = 2048;
     int32_t n_batch = 512;
     int32_t n_threads = 4;
@@ -275,7 +284,50 @@ jobject make_generate_stats(
 }
 
 bool is_explicit_stop_piece(const std::string & piece) {
-    return piece == "<|im_end|>" || piece == "<|endoftext|>" || piece == "<|end|>";
+    return piece == "<|im_end|>" ||
+           piece == "<|endoftext|>" ||
+           piece == "<|end|>" ||
+           piece == "<turn|>" ||
+           piece == "<eos>" ||
+           piece == "<end_of_turn>";
+}
+
+std::string read_model_architecture(const llama_model * model) {
+    char arch_buf[64] = {0};
+    const int32_t n = llama_model_meta_val_str(model, "general.architecture", arch_buf, sizeof(arch_buf));
+    if (n > 0) {
+        return std::string(arch_buf, static_cast<size_t>(std::min<int32_t>(n, static_cast<int32_t>(sizeof(arch_buf) - 1))));
+    }
+    return {};
+}
+
+PromptFamily resolve_prompt_family(const std::string & arch) {
+    if (arch.rfind("gemma4", 0) == 0) {
+        return PromptFamily::GEMMA4_TURN;
+    }
+    return PromptFamily::CHATML_QWEN35;
+}
+
+std::string format_prompt_for_family(
+        PromptFamily family,
+        const std::string & sys,
+        const std::string & usr) {
+    std::string prompt;
+    prompt.reserve(sys.size() + usr.size() + 160);
+    if (family == PromptFamily::GEMMA4_TURN) {
+        prompt += "<bos><|turn>system\n";
+        prompt += sys;
+        prompt += "<turn|>\n<|turn>user\n";
+        prompt += usr;
+        prompt += "<turn|>\n<|turn>model\n<|channel>thought\n<channel|>";
+    } else {
+        prompt += "<|im_start|>system\n";
+        prompt += sys;
+        prompt += "<|im_end|>\n<|im_start|>user\n";
+        prompt += usr;
+        prompt += "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+    }
+    return prompt;
 }
 
 /**
@@ -283,11 +335,13 @@ bool is_explicit_stop_piece(const std::string & piece) {
  * `<scene_and_tone>` + optional static opening tag). Never includes user speech, cursor
  * context, selected text, or personal dictionary entries.
  */
-size_t find_static_prefix_byte_len(const std::string & prompt) {
-    static const std::string kUserStart = "<|im_start|>user\n";
-    const size_t user_marker_pos = prompt.find(kUserStart);
+size_t find_static_prefix_byte_len(const std::string & prompt, PromptFamily family) {
+    const std::string user_start = (family == PromptFamily::GEMMA4_TURN)
+            ? std::string("<|turn>user\n")
+            : std::string("<|im_start|>user\n");
+    const size_t user_marker_pos = prompt.find(user_start);
     if (user_marker_pos == std::string::npos) return 0;
-    const size_t user_body_start = user_marker_pos + kUserStart.size();
+    const size_t user_body_start = user_marker_pos + user_start.size();
 
     static const std::string kSceneEnd = "</scene_and_tone>\n";
     const size_t scene_end_pos = prompt.find(kSceneEnd, user_body_start);
@@ -453,6 +507,9 @@ Java_com_typefree_pro_localai_LlamaNativeBridge_nativeLoadModel(
         return 0;
     }
 
+    session->model_arch = read_model_architecture(session->model);
+    session->prompt_family = resolve_prompt_family(session->model_arch);
+
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = static_cast<uint32_t>(session->n_ctx);
     cparams.n_batch = static_cast<uint32_t>(session->n_batch);
@@ -463,6 +520,9 @@ Java_com_typefree_pro_localai_LlamaNativeBridge_nativeLoadModel(
     cparams.no_perf = true;
     cparams.abort_callback = &slm_abort_callback;
     cparams.abort_callback_data = &session->abort_flag;
+    if (session->prompt_family == PromptFamily::GEMMA4_TURN) {
+        cparams.swa_full = true;
+    }
 
     session->ctx = llama_init_from_model(session->model, cparams);
     if (session->ctx == nullptr) {
@@ -485,18 +545,24 @@ Java_com_typefree_pro_localai_LlamaNativeBridge_nativeLoadModel(
             LOGE("nativeLoadModel: llama_set_adapters_lora failed (rc=%d)", rc);
             return 0;
         }
+        session->last_lora_scale = 1.0f;
         LOGI("nativeLoadModel: attached LoRA adapter %s", lora_path.c_str());
+    } else {
+        session->last_lora_scale = 0.0f;
     }
 
+    const std::string arch_log = session->model_arch.empty() ? "unknown" : session->model_arch;
     const jlong handle = g_next_handle.fetch_add(1, std::memory_order_relaxed);
     {
         std::lock_guard<std::mutex> lock(g_sessions_mutex);
         g_sessions.emplace(handle, std::move(session));
     }
 
-    LOGI("nativeLoadModel: handle=%lld loaded model=%s (mmap=%d, nCtx=%d, threads=%d, lora=%d)",
+    LOGI("nativeLoadModel: handle=%lld loaded model=%s (arch=%s, swaFull=%d, mmap=%d, nCtx=%d, threads=%d, lora=%d)",
          static_cast<long long>(handle),
          model_path.c_str(),
+         arch_log.c_str(),
+         cparams.swa_full ? 1 : 0,
          use_mmap_j == JNI_TRUE ? 1 : 0,
          static_cast<int>(n_ctx_j),
          static_cast<int>(n_threads_j),
@@ -514,6 +580,8 @@ Java_com_typefree_pro_localai_LlamaNativeBridge_nativeGenerate(
         jint max_tokens_j,
         jfloat temperature_j,
         jboolean allow_prefix_cache_j,
+        jfloat lora_scale_j,
+        jstring gbnf_grammar_j,
         jobject callback) {
     const auto t_start = std::chrono::steady_clock::now();
 
@@ -525,18 +593,38 @@ Java_com_typefree_pro_localai_LlamaNativeBridge_nativeGenerate(
     std::lock_guard<std::mutex> infer_lock(session->infer_mutex);
     session->abort_flag.store(false, std::memory_order_release);
 
-    const bool allow_prefix_cache = (allow_prefix_cache_j == JNI_TRUE);
+    const float req_lora_scale = std::clamp<float>(static_cast<float>(lora_scale_j), 0.0f, 2.0f);
+    if (session->lora != nullptr && std::fabs(req_lora_scale - session->last_lora_scale) > 1e-4f) {
+        llama_memory_clear(llama_get_memory(session->ctx), true);
+        session->clear_prefix_cache_locked();
+        int32_t rc = 0;
+        if (req_lora_scale <= 1e-4f) {
+            rc = llama_set_adapters_lora(session->ctx, nullptr, 0, nullptr);
+        } else {
+            llama_adapter_lora * adapters[1] = {session->lora};
+            float scales[1] = {req_lora_scale};
+            rc = llama_set_adapters_lora(session->ctx, adapters, 1, scales);
+        }
+        if (rc != 0) {
+            return make_generate_stats(
+                    env,
+                    "",
+                    0,
+                    0,
+                    0,
+                    false,
+                    "llama_set_adapters_lora scale switch failed (rc=" + std::to_string(rc) + ")");
+        }
+        session->last_lora_scale = req_lora_scale;
+    }
+
+    const bool allow_prefix_cache = (allow_prefix_cache_j == JNI_TRUE) &&
+                                    (session->lora == nullptr || req_lora_scale > 1e-4f);
     const std::string sys = jstring_to_utf8(env, system_prompt_j);
     const std::string usr = jstring_to_utf8(env, user_prompt_j);
+    const std::string gbnf_grammar = jstring_to_utf8(env, gbnf_grammar_j);
 
-    // Exact Qwen3 / Qwen3.5 non-thinking ChatML prompt template.
-    std::string prompt;
-    prompt.reserve(sys.size() + usr.size() + 128);
-    prompt += "<|im_start|>system\n";
-    prompt += sys;
-    prompt += "<|im_end|>\n<|im_start|>user\n";
-    prompt += usr;
-    prompt += "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n";
+    const std::string prompt = format_prompt_for_family(session->prompt_family, sys, usr);
 
     const llama_vocab * vocab = llama_model_get_vocab(session->model);
     if (vocab == nullptr) {
@@ -592,7 +680,7 @@ Java_com_typefree_pro_localai_LlamaNativeBridge_nativeGenerate(
 
     std::vector<llama_token> prefix_tokens;
     if (allow_prefix_cache) {
-        const size_t prefix_bytes = find_static_prefix_byte_len(prompt);
+        const size_t prefix_bytes = find_static_prefix_byte_len(prompt, session->prompt_family);
         if (prefix_bytes > 0 && prefix_bytes < prompt.size()) {
             std::vector<llama_token> candidate;
             if (tokenize_prompt_str(vocab, prompt.substr(0, prefix_bytes), candidate)) {
@@ -692,10 +780,21 @@ Java_com_typefree_pro_localai_LlamaNativeBridge_nativeGenerate(
                 "llama_decode prefill failed (rc=" + std::to_string(rc_suffix) + ")");
     }
 
-    // 2. Build sampler chain.
+    // 2. Build sampler chain (optional GBNF grammar applied first before top-k/top-p/greedy).
     llama_sampler_chain_params sparams = llama_sampler_chain_default_params();
     sparams.no_perf = true;
     llama_sampler * smpl = llama_sampler_chain_init(sparams);
+
+    bool grammar_active = false;
+    if (!gbnf_grammar.empty()) {
+        llama_sampler * gram = llama_sampler_init_grammar(vocab, gbnf_grammar.c_str(), "root");
+        if (gram != nullptr) {
+            llama_sampler_chain_add(smpl, gram);
+            grammar_active = true;
+        } else {
+            LOGW("nativeGenerate: failed to parse GBNF grammar; continuing unconstrained");
+        }
+    }
 
     const float temp = static_cast<float>(temperature_j);
     if (temp <= 0.01f) {
@@ -817,12 +916,14 @@ Java_com_typefree_pro_localai_LlamaNativeBridge_nativeGenerate(
         ttft_ms = total_ms;
     }
 
-    LOGI("nativeGenerate: promptToks=%d cachedToks=%d hit=%d stateKb=%zu restoreMs=%lld ttftMs=%lld totalMs=%lld genToks=%d",
+    LOGI("nativeGenerate: promptToks=%d cachedToks=%d hit=%d stateKb=%zu restoreMs=%lld loraScale=%.2f gbnf=%d ttftMs=%lld totalMs=%lld genToks=%d",
          static_cast<int>(n_prompt),
          static_cast<int>(prefix_len),
          prefix_hit ? 1 : 0,
          cached_state_kb,
          static_cast<long long>(restore_ms),
+         req_lora_scale,
+         grammar_active ? 1 : 0,
          static_cast<long long>(ttft_ms),
          static_cast<long long>(total_ms),
          static_cast<int>(generated_tokens));

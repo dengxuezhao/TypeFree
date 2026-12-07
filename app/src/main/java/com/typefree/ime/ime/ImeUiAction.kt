@@ -140,4 +140,7 @@ sealed interface ImeUiAction {
     data object SaveSelectionToClipboard : ImeUiAction
     data object EnableClipboard : ImeUiAction
     data object OpenClipboardSettings : ImeUiAction
+    data class OpenPhraseEditorInApp(val phraseId: String? = null) : ImeUiAction
+    data class MoveCommonPhrase(val id: String, val delta: Int) : ImeUiAction
+    data class DeleteCommonPhrase(val id: String) : ImeUiAction
 }

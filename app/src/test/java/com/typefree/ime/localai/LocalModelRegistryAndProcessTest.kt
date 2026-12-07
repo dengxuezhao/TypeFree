@@ -585,4 +585,12 @@ class LocalModelRegistryAndProcessTest {
         }
         assertFalse(registry.snapshot.value.localServiceAlive)
     }
+
+    @Test
+    fun `task routing bypasses LoRA scale for ASK_AI_CARD while keeping active scale for dictation and rewrite`() {
+        assertEquals(0.0f, com.typefree.pro.localai.LlamaCppLocalSlmEngine.resolveLoraScaleForTask("ASK_AI_CARD"), 1e-5f)
+        assertEquals(0.0f, com.typefree.pro.localai.LlamaCppLocalSlmEngine.resolveLoraScaleForTask("ask_ai"), 1e-5f)
+        assertEquals(1.0f, com.typefree.pro.localai.LlamaCppLocalSlmEngine.resolveLoraScaleForTask("DICTATE"), 1e-5f)
+        assertEquals(1.0f, com.typefree.pro.localai.LlamaCppLocalSlmEngine.resolveLoraScaleForTask("HELP_ME_WRITE"), 1e-5f)
+    }
 }

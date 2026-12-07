@@ -15,12 +15,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dengxuezhao/TypeFree/releases/latest"><img src="https://img.shields.io/badge/Release-v4.0.2-10B981?style=flat-square&logo=github" alt="Release v4.0.2" /></a>
+  <a href="https://github.com/dengxuezhao/TypeFree/releases/latest"><img src="https://img.shields.io/badge/Release-v4.0.6-10B981?style=flat-square&logo=github" alt="Release v4.0.6" /></a>
   <img src="https://img.shields.io/badge/Engine-librime_1.17.0_+_Lua-0EA5E9?style=flat-square" alt="librime 1.17.0" />
   <img src="https://img.shields.io/badge/Local_AI-sherpa--onnx_+_llama.cpp-F59E0B?style=flat-square" alt="Local AI" />
   <img src="https://img.shields.io/badge/UI-简体中文_%7C_English_%7C_繁體中文-6366F1?style=flat-square" alt="Trilingual UI" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
-  <img src="https://img.shields.io/badge/Android-8.0+_(SDK_26~35)-brightgreen?style=flat-square" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/Android-8.0+_(SDK_26~36)-brightgreen?style=flat-square" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/License-GPL_v3.0-blue.svg?style=flat-square" alt="License: GPL v3.0" />
 </p>
 
@@ -29,8 +29,13 @@
   📦 <a href="https://github.com/dengxuezhao/TypeFree/releases/latest"><b>Download from GitHub Releases</b></a> ·
   📘 <a href="docs/features-guide_EN.md"><b>Feature Guide</b></a> ·
   🔌 <a href="docs/api-setup-guide_EN.md"><b>BYOK &amp; API Setup Guide</b></a> ·
-  🇨🇳 <a href="README.md"><b>简体中文 README</b></a>
+  🇨🇳 <a href="README.md"><b>简体中文 README</b></a><br/>
+  💬 Official Feedback &amp; Desktop Beta QQ Group: <b>TypeFree输入法反馈群 (<code>801143863</code>)</b>
 </p>
+
+> 🎉 **Native Windows &amp; macOS Desktop v1.0 Preview — Public Beta Now Live!**
+> **TypeFree Native Desktop v1.0 for Windows &amp; macOS is launching soon** — featuring a native C++ `librime 1.17.0` desktop IME + global floating voice capsule + zero-server encrypted Android cross-device synergy (**wireless phone voice mic, bidirectional clipboard, phone camera OCR-to-cursor, office inbound-only mode, and LAN mTLS + Bluetooth BLE L2CAP proximity link**).
+> 📥 **The first Windows &amp; macOS public beta builds are already available for early download in our official QQ Group `801143863` (`TypeFree输入法反馈群`)** — join to grab the beta installers and share feedback! (Multi-device Pro seats work interchangeably across Android, macOS, and Windows.)
 
 ---
 
@@ -46,13 +51,24 @@ Most mobile keyboards force an unnecessary trade-off between **fast, private typ
 
 ---
 
-## 🆕 What's New in v4.0.1
+## 🆕 What's New in v4.0.6
 
-- **⌨️ Native Variable-Length Push-Topup (`Yi` / `XKJD6`), Self-Healing Rime Importer & Built-In Simplified/Traditional Filter**
-  - `SchemaInspector` natively detects 1–6 code variable-length push-topup schemas (`PUSH_TOPUP_CODE`, e.g., Yi Code `yi`) without 4-code truncation; `SchemaPackageImporter` automatically heals missing `symbols.yaml`, `essay.txt`, and external reverse-lookup dependencies when importing desktop/GitHub Rime `.zip` bundles; Full Pinyin (`rime_ice`), T9, and all 6 Shuangpin layouts now ship with unified `simplifier@traditionalize` (`traditionalization` switch) support (alongside any imported Rime schema declaring a `traditionalization` or `simplification` switch); accompanied by 6 open-source Rime schema packs (`xkjd6`, `yi`, `cangjie5`, `quick5`, `luna_pinyin`, `pinyin_simp`) and `tf-dict v1.3+` at [`dengxuezhao/typefree-bazaar`](https://github.com/dengxuezhao/typefree-bazaar).
-- **🎯 Xiaohe Bidirectional `Z` Wildcard Lookup & 5-Key Bottom Row Shift Guard**
+- **📋 Dedicated "Clipboard &amp; Common Phrases Manager", T9 `/` Digit-Folded Snippets &amp; Top-Bar Overflow Fix**
+  - Added a dedicated sub-screen under **General → Clipboard &amp; Phrases** unifying common phrases, `/xx` shortcut codes, voice triggers, and clipboard retention rules (automatically migrating legacy pinned clips); added `/` to the T9 left punctuation rail first screen with automatic digit-to-letter code folding (e.g., typing `/99` matches `/yx`), 3D tactile rail keycaps, and CJK punctuation optical centering; fixed top-bar button overflow in the in-keyboard clipboard panel on compact displays.
+- **⌨️ Xiaohe `oqm` Full-Code Patch Self-Heal, Third-Party Completion Flood Suppression &amp; True Shuangpin Labels**
+  - Fixed `oqm` (`flypy_full`) disable `.custom.yaml` patches for full `librime` `ConfigCompiler` compatibility (with automatic self-healing for legacy `engine/translators/-` patches and pre-deploy compiled schema backup/rollback); suppressed `~` prefix completion floods and spurious expand arrows on exact/1-key inputs for third-party converted fixed-length `flypy` schemas while preserving true empty-code continuations and `ok*`/`os*` extended prefixes; fixed Shuangpin layout labels across Settings and Cheat Sheets to display the active layout name.
+- **🔑 Automatic Provider Vault Credential Inheritance, On-Device SLM `Ask-AI` LoRA Bypass &amp; Android 16 (API 36)**
+  - Saving a key in the encrypted **Provider Vault** now automatically populates unconfigured STT/LLM slots and powers online model discovery without duplicate key entry; `llama.cpp` JNI supports per-request LoRA scaling (dynamically bypassing dictation LoRA for `🔍 Ask AI` with automatic KV/prefix-cache invalidation) and optional GBNF grammar sampling; upgraded `compileSdk` / `targetSdk` to **API 36 (Android 16)** with trilingual offline model download notifications.
+- **🔗 LAN mTLS + Bluetooth BLE L2CAP Cross-Device Synergy Suite &amp; Seven-Day Paper Journal Theme (Official Full Edition)**
+  - Official Full Edition adds zero-server Android ↔ Windows / macOS synergy over mutual-TLS LAN with automatic Bluetooth BLE L2CAP proximity fallback on isolated campus/hotel Wi‑Fi (wireless phone voice mic, bidirectional clipboard 2.0, phone camera OCR-to-desktop, desktop LLM compute borrowing, office inbound-only isolation mode, and VPN TUN physical Wi‑Fi socket bypass), plus the dynamic weekday **Seven-Day Paper Journal** theme (`todayColor` slot). **Early Windows &amp; macOS Desktop v1.0 public beta builds are now available in QQ Group `801143863`!**
+
+### Earlier in v4.0.1 – v4.0.2
+
+- **⌨️ Native Variable-Length Push-Topup (`Yi` / `XKJD6`), Self-Healing Rime Importer, T9 3-Way Gestures &amp; Built-In Simplified/Traditional Filter**
+  - `SchemaInspector` natively detects 1–6 code variable-length push-topup schemas (`PUSH_TOPUP_CODE`, e.g., Yi Code `yi`) without 4-code truncation; `SchemaPackageImporter` automatically heals missing `symbols.yaml`, `essay.txt`, and external reverse-lookup dependencies when importing desktop/GitHub Rime `.zip` bundles; Full Pinyin (`rime_ice`), T9, and all 6 Shuangpin layouts ship with unified `simplifier@traditionalize` support alongside T9 3-way gestures (`↑/↓/⏱`), BigBang drag-selection, Android 11+ multi-account inline autofill scrolling, on-demand streaming ASR sockets, and zero-PII diagnostic snapshots v2.
+- **🎯 Xiaohe Bidirectional `Z` Wildcard Lookup &amp; 5-Key Bottom Row Shift Guard**
   - Restores long-press `Z` (`` ` ``) wildcard reverse lookup in both idle (`` `bo `` shape-to-sound) and composing (`ji\`` sound-to-shape) states while keeping literal backticks isolated on other schemas; removes accidental idle `⇧ Shift` tap-to-English switching on 4-code 5-key bottom rows (unified under swipe-up Space `↑`). Official Full Edition also adds the 2-level categorized scheme toolbox, universal fuzzy Pinyin with backspace-retype habit hints, Xiaohe period-hold temporary Shuangpin, and banking security keypad compatibility.
-- **🎨 Theme Engine v2.0, `.tfpack` 32-Key Pop-Out Packs & E2EE WebDAV Sync (Official Full Edition + Open Creator Kit)**
+- **🎨 Theme Engine v2.0, `.tfpack` 32-Key Pop-Out Packs &amp; E2EE WebDAV Sync (Official Full Edition + Open Creator Kit)**
   - Official Full Edition introduces Theme Engine v2.0 (multi-layer SVG emblems, `.tfpack` 32-key half-pedestal pop-out sprite packs, full 9-key/26-key styling parity), `Qwen 4B` on-device SLM scheduling for flagship SoCs, self-service Pro seat deactivation, and `.tfsync` end-to-end encrypted multi-device WebDAV sync (settings, hotwords, `.userdb` learned frequencies, custom themes/layouts); open-source `tf-theme` / `tf-dict` CLIs and AI Skills live at [`dengxuezhao/typefree-bazaar`](https://github.com/dengxuezhao/typefree-bazaar).
 
 ### Earlier in v3.9.3 – v3.9.6
@@ -95,7 +111,7 @@ Most mobile keyboards force an unnecessary trade-off between **fast, private typ
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│                               TypeFree v4.0.1                                │
+│                               TypeFree v4.0.6                                │
 ├──────────────────────────────────────┬───────────────────────────────────────┤
 │  ⌨️ Smart English + librime 1.17.0    │   🎙️ Offline + BYOK AI Voice Studio    │
 │  • Smart EN: swipe/autocorrect/bigram│  • On-device: sherpa-onnx + llama.cpp │
@@ -182,7 +198,7 @@ TypeFree follows a transparent **Open-Core** model: the complete typing engine, 
 | One-Tap `Qwen 2B / 4B` Fine-Tuned On-Device SLM Downloads *(Available Now)* | — *(manual `.gguf` import)* | 🎁 14-Day Trial | ✅ Unlocked Forever |
 | Theme Engine v2.0, `.tfpack` 32-Key Pop-Out Packs & Long-Range Insights *(Available Now)* | — | 🎁 14-Day Trial + Daily Live Trials | ✅ Unlocked Forever |
 | E2EE WebDAV (`.tfsync`) Multi-Device Sync & Self-Service Seat Deactivation *(Available Now)* | — | — | ✅ Unlocked Forever |
-| Upcoming Roadmap: macOS / Windows Desktop Companions & iOS | — | — | ⏳ *In Dev / Planned* (Included for Multi-Device Seats) |
+| Android ↔ Windows / macOS Cross-Device Synergy (LAN mTLS + BLE Mic / Clipboard / Camera OCR) &amp; Native Desktop v1.0 | — | 🎁 14-Day Trial | ✅ Shared Across Android / macOS / Windows Multi-Device Seats (**Windows &amp; macOS Public Beta Live in QQ Group `801143863`, v1.0 Launching Soon**) |
 
 > Per-device seat plans (1 / 3 / 5 devices, one-time purchase with zero subscriptions) and community contributor free-license paths: [typefree.xuezhao.space/pro.html?lang=en](https://typefree.xuezhao.space/pro.html?lang=en).
 
@@ -229,4 +245,5 @@ Licensed under the **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)**.
 
 - **Issues & PRs**: Bug reports, feature ideas, and pull requests are welcome via [GitHub Issues](https://github.com/dengxuezhao/TypeFree/issues).
 - **Downloads**: Official open-source APK builds are published on [GitHub Releases](https://github.com/dengxuezhao/TypeFree/releases/latest).
+- **Feedback &amp; Desktop Beta QQ Group**: Join **TypeFree输入法反馈群** (QQ Group: `801143863`) for feature feedback, bug reports, and early Windows &amp; macOS desktop beta builds.
 - **Community Acknowledgment**: TypeFree acknowledges and supports the open-source spirit of the [LINUX DO](https://linux.do/) community.

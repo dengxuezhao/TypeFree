@@ -80,9 +80,12 @@ object LlamaNativeBridge {
     ): Long
 
     /**
-     * Runs Qwen3 / Qwen3.5 non-thinking ChatML generation.
+     * Runs non-thinking generation using the model's detected family template
+     * (`Qwen3 / Qwen3.5 / Qwen3.6` ChatML or `Gemma 4` `<|turn>` with `swa_full = true`).
      *
      * @param allowPrefixCache Enables static prompt prefix KV/recurrent state caching (disabled in incognito).
+     * @param loraScale Per-request LoRA adapter scaling (`1.0f` active IME LoRA, `0.0f` pure base model bypass for `ASK_AI_CARD`).
+     * @param gbnfGrammar Optional GBNF grammar string (root rule `"root"`) for structural output locking, or null.
      */
     @JvmStatic
     external fun nativeGenerate(
@@ -92,6 +95,8 @@ object LlamaNativeBridge {
         maxTokens: Int,
         temperature: Float,
         allowPrefixCache: Boolean,
+        loraScale: Float,
+        gbnfGrammar: String?,
         callback: TokenCallback
     ): GenerateStats
 

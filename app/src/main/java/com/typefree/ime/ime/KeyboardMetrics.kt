@@ -50,6 +50,8 @@ data class KeyboardMetrics(
     val showNumberRow: Boolean = false,
     /** Gently coupled keycap font multiplier (`0.94f..1.08f` * [widthScale] in portrait) avoiding swipe-badge collisions at `-2`. */
     val keyFontScale: Float = KEY_FONT_SCALE_STANDARD,
+    /** Secondary swipe/corner badge font multiplier (tracks [keyFontScale] by default; independently scaled by theme `subFontScale`). */
+    val subFontScale: Float = keyFontScale,
     val candidateFontScale: CandidateFontScale = CandidateFontScale.STANDARD,
     val candidateChipHeight: Dp = 29.dp,
     val candidateFontSizeSp: Float = 15.5f,
@@ -60,6 +62,16 @@ data class KeyboardMetrics(
     val preeditCapsuleHeight: Dp = 24.dp,
     val topBarActionButtonSize: Dp = 28.dp
 ) {
+    fun withThemeFontScales(themeKeyScale: Float, themeSubScale: Float): KeyboardMetrics {
+        val ks = themeKeyScale.takeIf { it.isFinite() }?.coerceIn(0.80f, 1.25f) ?: 1.0f
+        val ss = themeSubScale.takeIf { it.isFinite() }?.coerceIn(0.80f, 1.25f) ?: 1.0f
+        if (kotlin.math.abs(ks - 1.0f) < 0.005f && kotlin.math.abs(ss - 1.0f) < 0.005f) return this
+        return copy(
+            keyFontScale = (keyFontScale * ks).coerceIn(0.68f, 1.45f),
+            subFontScale = (subFontScale * ss).coerceIn(0.68f, 1.45f)
+        )
+    }
+
     companion object {
         const val MIN_LEVEL = -2
         const val MAX_LEVEL = 2

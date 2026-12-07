@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.typefree.ime"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "28.0.13004108"
 
     val usePrivateDict = project.findProperty("usePrivateDict") == "true"
@@ -23,7 +23,7 @@ android {
             applicationIdSuffix = appIdSuffix
         }
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
         buildConfigField("boolean", "USE_PRIVATE_DICT", usePrivateDict.toString())

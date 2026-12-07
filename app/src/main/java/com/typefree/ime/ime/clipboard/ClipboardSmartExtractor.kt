@@ -1,6 +1,8 @@
 package com.typefree.ime.ime.clipboard
 
 import com.typefree.ime.data.ClipboardEntry
+import com.typefree.ime.i18n.AppLang
+import com.typefree.ime.i18n.AppStrings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -18,7 +20,17 @@ enum class SmartClipKind(val badgePrefix: String) {
     URL("🔗 链接"),
     PHONE("📱 号码"),
     EMAIL("✉️ 邮箱"),
-    ADDRESS("📍 地址")
+    ADDRESS("📍 地址");
+
+    fun localizedBadgePrefix(lang: AppLang): String = when (this) {
+        OTP_CODE -> AppStrings.pick(lang, "🔢 验证码", "🔢 OTP", "🔢 驗證碼")
+        PICKUP_CODE -> AppStrings.pick(lang, "📦 取件码", "📦 Pickup", "📦 取件碼")
+        TRACKING_NUMBER -> AppStrings.pick(lang, "🚚 快递单号", "🚚 Tracking", "🚚 快遞單號")
+        URL -> AppStrings.pick(lang, "🔗 链接", "🔗 Link", "🔗 連結")
+        PHONE -> AppStrings.pick(lang, "📱 号码", "📱 Phone", "📱 號碼")
+        EMAIL -> AppStrings.pick(lang, "✉️ 邮箱", "✉️ Email", "✉️ 信箱")
+        ADDRESS -> AppStrings.pick(lang, "📍 地址", "📍 Address", "📍 地址")
+    }
 }
 
 data class SmartClipExtraction(
@@ -76,12 +88,15 @@ object ClipboardSmartExtractor {
     /**
      * Extracts all distinct actionable entities from [rawText] in priority order.
      */
-    fun extractAll(rawText: String): List<SmartClipExtraction> {
+    fun extractAll(rawText: String, lang: AppLang = AppLang.ZH_CN): List<SmartClipExtraction> {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) return emptyList()
 
         val results = mutableListOf<SmartClipExtraction>()
         val seenValues = mutableSetOf<String>()
+        val pickupPrefix = AppStrings.pick(lang, "📦 取件码", "📦 Pickup", "📦 取件碼")
+        val otpPrefix = AppStrings.pick(lang, "🔢 仅填", "🔢 Code", "🔢 僅填")
+        val trackPrefix = AppStrings.pick(lang, "🚚 单号", "🚚 Track", "🚚 單號")
 
         fun addUnique(kind: SmartClipKind, value: String, chipLabel: String) {
             val clean = value.trim()
@@ -106,7 +121,7 @@ object ClipboardSmartExtractor {
                     addUnique(
                         kind = SmartClipKind.PICKUP_CODE,
                         value = candidate,
-                        chipLabel = "📦 取件码 $candidate"
+                        chipLabel = "$pickupPrefix $candidate"
                     )
                 }
             }
@@ -116,7 +131,7 @@ object ClipboardSmartExtractor {
                     addUnique(
                         kind = SmartClipKind.PICKUP_CODE,
                         value = candidate,
-                        chipLabel = "📦 取件码 $candidate"
+                        chipLabel = "$pickupPrefix $candidate"
                     )
                 }
             }
@@ -130,7 +145,7 @@ object ClipboardSmartExtractor {
                     addUnique(
                         kind = SmartClipKind.PICKUP_CODE,
                         value = fallbackDigitCode,
-                        chipLabel = "📦 取件码 $fallbackDigitCode"
+                        chipLabel = "$pickupPrefix $fallbackDigitCode"
                     )
                 }
             }
@@ -149,7 +164,7 @@ object ClipboardSmartExtractor {
                 addUnique(
                     kind = SmartClipKind.OTP_CODE,
                     value = match,
-                    chipLabel = "🔢 仅填 $match"
+                    chipLabel = "$otpPrefix $match"
                 )
             }
         }
@@ -161,7 +176,7 @@ object ClipboardSmartExtractor {
             addUnique(
                 kind = SmartClipKind.TRACKING_NUMBER,
                 value = tracking,
-                chipLabel = "🚚 单号 $shortLabel"
+                chipLabel = "$trackPrefix $shortLabel"
             )
         }
         CONTEXT_TRACKING_REGEX.findAll(trimmed).forEach { matchResult ->
@@ -173,7 +188,7 @@ object ClipboardSmartExtractor {
                 addUnique(
                     kind = SmartClipKind.TRACKING_NUMBER,
                     value = tracking,
-                    chipLabel = "🚚 单号 $shortLabel"
+                    chipLabel = "$trackPrefix $shortLabel"
                 )
             }
         }
@@ -247,10 +262,11 @@ object ClipboardSmartExtractor {
      */
     fun filterItems(
         items: List<ClipboardEntry>,
-        tab: ClipboardFilterTab
+        tab: ClipboardFilterTab,
+        hidePinnedInAll: Boolean = false
     ): List<ClipboardEntry> {
         return when (tab) {
-            ClipboardFilterTab.ALL -> items
+            ClipboardFilterTab.ALL -> if (hidePinnedInAll) items.filterNot { it.isPinned } else items
             ClipboardFilterTab.PINNED -> items.filter { it.isPinned }
             ClipboardFilterTab.SMART -> items.filter { extractPrimary(it.text) != null }
         }
@@ -268,13 +284,23 @@ object ClipboardSmartExtractor {
     /**
      * Formats human-friendly relative timestamp (`刚刚`, `5分钟前`, `2小时前`, `MM-dd HH:mm`).
      */
-    fun formatRelativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    fun formatRelativeTime(
+        timestampMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+        lang: AppLang = AppLang.ZH_CN
+    ): String {
         val diffSec = ((nowMs - timestampMs).coerceAtLeast(0L)) / 1000L
         return when {
-            diffSec < 45L -> "刚刚"
-            diffSec < 3600L -> "${diffSec / 60L}分钟前"
-            diffSec < 86_400L -> "${diffSec / 3600L}小时前"
-            diffSec < 172_800L -> "昨天"
+            diffSec < 45L -> AppStrings.pick(lang, "刚刚", "Just now", "剛剛")
+            diffSec < 3600L -> {
+                val m = diffSec / 60L
+                AppStrings.pick(lang, "${m}分钟前", "${m}m ago", "${m}分鐘前")
+            }
+            diffSec < 86_400L -> {
+                val h = diffSec / 3600L
+                AppStrings.pick(lang, "${h}小时前", "${h}h ago", "${h}小時前")
+            }
+            diffSec < 172_800L -> AppStrings.pick(lang, "昨天", "Yesterday", "昨天")
             else -> SimpleDateFormat("MM-dd", Locale.US).format(Date(timestampMs))
         }
     }

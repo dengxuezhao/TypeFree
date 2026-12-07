@@ -334,8 +334,8 @@ data class ProviderCredential(
 
 data class SnippetEntry(
     val id: String = UUID.randomUUID().toString(),
-    val title: String,
-    val voiceTriggers: String, // 逗号分隔的语音触发口令（如：发我的邮箱,插入邮箱）
+    val title: String = "",
+    val voiceTriggers: String = "", // 逗号分隔的语音触发口令（如：发我的邮箱,插入邮箱）
     val flypyCode: String = "", // 键盘短语快捷码（如：/yx）
     val content: String,
     val enabled: Boolean = true
@@ -825,6 +825,7 @@ data class AppSettings(
     val providerVault: Map<String, ProviderCredential> = emptyMap(),
     val snippets: List<SnippetEntry> = DefaultPresets.defaultSnippets(),
     val historyRetention: HistoryRetention = HistoryRetention.FOREVER,
+    val clipboardRetention: HistoryRetention = HistoryRetention.FOREVER,
     val bubbleEnabled: Boolean = false,
     val bubbleDockLeft: Boolean = false,
     val bubbleYRatio: Float = 0.48f,

@@ -131,15 +131,52 @@ object OfflineRouteBridge {
         if (primary.apiKey.isNotBlank() || AiPipelineEngine.isLocalEndpoint(primary.baseUrl)) {
             return primary
         }
+        val vault = UnifiedProviderCatalog.hydrateVaultFromSettings(settings)
+        val pid = UnifiedProviderCatalog.inferSttProviderId(primary)
+        val cred = vault[pid]
+        val vaultKey = if (pid == UnifiedProviderCatalog.ID_VOLCENGINE) {
+            cred?.sttApiKey?.ifBlank { cred.apiKey }.orEmpty()
+        } else {
+            cred?.apiKey.orEmpty()
+        }
+        if (vaultKey.isNotBlank()) {
+            val spec = UnifiedProviderCatalog.specFor(pid)
+            val resolvedBase = when {
+                pid == UnifiedProviderCatalog.ID_DEEPSEEK ->
+                    primary.baseUrl.ifBlank {
+                        EndpointResolver.resolveSttEndpoint(
+                            cred?.customBaseUrl?.ifBlank { EndpointResolver.DEFAULT_DEEPSEEK_ASR_URL }
+                                ?: EndpointResolver.DEFAULT_DEEPSEEK_ASR_URL
+                        )
+                    }
+                (pid == UnifiedProviderCatalog.ID_CUSTOM || pid == UnifiedProviderCatalog.ID_GOOGLE) &&
+                    !cred?.customBaseUrl.isNullOrBlank() &&
+                    (primary.baseUrl.isBlank() ||
+                        primary.baseUrl.trimEnd('/').equals(spec.defaultBaseUrl.trimEnd('/'), ignoreCase = true)) ->
+                    cred!!.customBaseUrl
+                else -> primary.baseUrl.ifBlank { spec.defaultBaseUrl }
+            }
+            val resolvedAppId = if (pid == UnifiedProviderCatalog.ID_VOLCENGINE) {
+                primary.appId.ifBlank { cred?.appId.orEmpty() }
+            } else {
+                primary.appId
+            }
+            return primary.copy(
+                apiKey = vaultKey,
+                appId = resolvedAppId,
+                baseUrl = resolvedBase,
+                model = primary.model.ifBlank { spec.defaultSttModel }
+            )
+        }
         val isDeepSeekStt = primary.presetId == "deepseek_asr" ||
             primary.presetId == "deepseek" ||
             EndpointResolver.isDeepSeekAsrEndpoint(primary.baseUrl)
         if (isDeepSeekStt) {
-            val vaultKey = settings.providerVault[UnifiedProviderCatalog.ID_DEEPSEEK]?.apiKey.orEmpty()
+            val deepSeekVaultKey = settings.providerVault[UnifiedProviderCatalog.ID_DEEPSEEK]?.apiKey.orEmpty()
             val llmKey = settings.llmConfig.apiKey.takeIf {
                 UnifiedProviderCatalog.inferLlmProviderId(settings.llmConfig) == UnifiedProviderCatalog.ID_DEEPSEEK
             }.orEmpty()
-            val resolvedKey = vaultKey.ifBlank { llmKey }
+            val resolvedKey = deepSeekVaultKey.ifBlank { llmKey }
             if (resolvedKey.isNotBlank()) {
                 return primary.copy(
                     apiKey = resolvedKey,
@@ -153,8 +190,40 @@ object OfflineRouteBridge {
 
     private fun resolveEffectiveLlmConfig(settings: AppSettings): LlmConfig {
         val primary = settings.llmConfig
-        if (primary.apiKey.isNotBlank() || AiPipelineEngine.isLocalEndpoint(primary.baseUrl)) {
+        if (primary.apiKey.isNotBlank() ||
+            AiPipelineEngine.isLocalEndpoint(primary.baseUrl) ||
+            primary.presetId.startsWith("local_", ignoreCase = true)
+        ) {
             return primary
+        }
+        val vault = UnifiedProviderCatalog.hydrateVaultFromSettings(settings)
+        val pid = UnifiedProviderCatalog.inferLlmProviderId(primary)
+        val sameCred = vault[pid]
+        val sameVaultKey = if (pid == UnifiedProviderCatalog.ID_VOLCENGINE) {
+            sameCred?.apiKey?.ifBlank { sameCred.sttApiKey }.orEmpty()
+        } else {
+            sameCred?.apiKey.orEmpty()
+        }
+        if (sameVaultKey.isNotBlank()) {
+            val spec = UnifiedProviderCatalog.specFor(pid)
+            val cleanVaultBase = sameCred?.customBaseUrl
+                ?.trim()
+                ?.removeSuffix("/tools/asr")
+                ?.trimEnd('/')
+                .orEmpty()
+            val resolvedBase = when {
+                primary.baseUrl.isBlank() -> cleanVaultBase.ifBlank { spec.defaultBaseUrl }
+                (spec.supportsCustomBaseUrl || pid == UnifiedProviderCatalog.ID_DEEPSEEK) &&
+                    cleanVaultBase.isNotBlank() &&
+                    primary.baseUrl.trimEnd('/').equals(spec.defaultBaseUrl.trimEnd('/'), ignoreCase = true) ->
+                    cleanVaultBase
+                else -> primary.baseUrl
+            }
+            return primary.copy(
+                baseUrl = resolvedBase,
+                apiKey = sameVaultKey,
+                model = primary.model.ifBlank { spec.defaultLlmModel }
+            )
         }
         val deepSeekVaultKey = settings.providerVault[UnifiedProviderCatalog.ID_DEEPSEEK]?.apiKey.orEmpty()
         val deepSeekKey = when {
@@ -200,6 +269,50 @@ object OfflineRouteBridge {
                 model = "gemini-3.5-flash-lite",
                 thinkingMode = ThinkingMode.DISABLED
             )
+        }
+        // In DUAL_STAGE mode, also resolve cross-provider vault fallback (preserving CloudMultimodalTextFallback in MULTIMODAL_DIRECT)
+        if (settings.pipelineMode == PipelineMode.DUAL_STAGE) {
+            val sttProviderId = UnifiedProviderCatalog.inferSttProviderId(settings.sttConfig)
+            val candidateIds = buildList {
+                add(sttProviderId)
+                UnifiedProviderCatalog.providers.forEach { spec ->
+                    if (spec.id != sttProviderId) add(spec.id)
+                }
+            }
+            for (candidateId in candidateIds) {
+                val spec = UnifiedProviderCatalog.specFor(candidateId)
+                if (!spec.supportsLlm) continue
+                val cred = vault[candidateId] ?: continue
+                val candidateKey = if (candidateId == UnifiedProviderCatalog.ID_VOLCENGINE) {
+                    cred.apiKey.ifBlank { cred.sttApiKey }
+                } else {
+                    cred.apiKey
+                }
+                if (candidateKey.isBlank()) continue
+                val cleanBase = cred.customBaseUrl
+                    .trim()
+                    .removeSuffix("/tools/asr")
+                    .trimEnd('/')
+                val resolvedBase = if ((spec.supportsCustomBaseUrl || candidateId == UnifiedProviderCatalog.ID_DEEPSEEK) && cleanBase.isNotBlank()) {
+                    cleanBase
+                } else {
+                    spec.defaultBaseUrl
+                }
+                val presetId = when (candidateId) {
+                    UnifiedProviderCatalog.ID_GOOGLE -> "gemini_llm"
+                    UnifiedProviderCatalog.ID_ALIYUN -> "aliyun_bailian"
+                    UnifiedProviderCatalog.ID_VOLCENGINE -> "doubao"
+                    UnifiedProviderCatalog.ID_SILICONFLOW -> "siliconflow_llm"
+                    UnifiedProviderCatalog.ID_DEEPSEEK -> "deepseek"
+                    else -> "openai_llm"
+                }
+                return primary.copy(
+                    presetId = presetId,
+                    baseUrl = resolvedBase,
+                    apiKey = candidateKey,
+                    model = spec.defaultLlmModel.ifBlank { primary.model }
+                )
+            }
         }
         return primary
     }

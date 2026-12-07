@@ -174,6 +174,88 @@ private fun defaultLiveTestInput(lang: AppLang): String = AppStrings.pick(
     DEFAULT_LIVE_TEST_INPUT_TW
 )
 
+internal fun resolveModelDiscoveryEndpoint(
+    slot: ModelCapabilitySlot,
+    settings: AppSettings,
+    aiEngine: AiPipelineEngine,
+    hydratedVault: Map<String, ProviderCredential> = UnifiedProviderCatalog.hydrateVaultFromSettings(settings)
+): Triple<String, String, MultimodalProtocol> {
+    return when (slot) {
+        ModelCapabilitySlot.STT -> {
+            val effStt = aiEngine.resolveEffectiveSttConfig(settings)
+            val rawUrl = effStt.baseUrl.trim()
+            val isWsOrToolsAsr = rawUrl.startsWith("wss://", ignoreCase = true) ||
+                rawUrl.startsWith("ws://", ignoreCase = true) ||
+                rawUrl.trimEnd('/').endsWith("/tools/asr", ignoreCase = true)
+            val pid = UnifiedProviderCatalog.inferSttProviderId(effStt)
+            val httpBaseUrl = if (isWsOrToolsAsr) {
+                val spec = UnifiedProviderCatalog.specFor(pid)
+                hydratedVault[pid]?.customBaseUrl
+                    ?.trim()
+                    ?.removeSuffix("/tools/asr")
+                    ?.trimEnd('/')
+                    ?.ifBlank { null }
+                    ?: spec.defaultBaseUrl
+            } else {
+                rawUrl
+            }
+            val httpApiKey = if (pid == UnifiedProviderCatalog.ID_VOLCENGINE && isWsOrToolsAsr) {
+                hydratedVault[pid]?.apiKey?.ifBlank { effStt.apiKey }.orEmpty()
+            } else {
+                effStt.apiKey
+            }
+            Triple(
+                httpBaseUrl,
+                httpApiKey,
+                MultimodalProtocol.OPENAI_AUDIO_CHAT
+            )
+        }
+        ModelCapabilitySlot.LLM -> {
+            val effLlm = aiEngine.resolveEffectiveLlmConfig(settings)
+            Triple(
+                effLlm.baseUrl,
+                effLlm.apiKey,
+                MultimodalProtocol.OPENAI_AUDIO_CHAT
+            )
+        }
+        ModelCapabilitySlot.MULTIMODAL -> {
+            val mm = settings.multimodalConfig
+            if (mm.apiKey.isNotBlank() || AiPipelineEngine.isLocalEndpoint(mm.baseUrl)) {
+                Triple(mm.baseUrl, mm.apiKey, mm.protocol)
+            } else {
+                val mmPid = UnifiedProviderCatalog.inferMultimodalProviderId(mm)
+                val mmCred = hydratedVault[mmPid]
+                val mmVaultKey = mmCred?.apiKey.orEmpty()
+                if (mmVaultKey.isNotBlank()) {
+                    val mmSpec = UnifiedProviderCatalog.specFor(mmPid)
+                    val cleanBase = mmCred?.customBaseUrl
+                        ?.trim()
+                        ?.removeSuffix("/tools/asr")
+                        ?.trimEnd('/')
+                        .orEmpty()
+                    val resolvedBase = when {
+                        mm.baseUrl.isBlank() -> cleanBase.ifBlank { mmSpec.defaultBaseUrl }
+                        mmSpec.supportsCustomBaseUrl &&
+                            cleanBase.isNotBlank() &&
+                            mm.baseUrl.trimEnd('/').equals(mmSpec.defaultBaseUrl.trimEnd('/'), ignoreCase = true) ->
+                            cleanBase
+                        else -> mm.baseUrl
+                    }
+                    Triple(resolvedBase, mmVaultKey, mm.protocol)
+                } else {
+                    val effLlm = aiEngine.resolveEffectiveLlmConfig(settings)
+                    val fallbackProtocol = if (EndpointResolver.isGeminiNativeHttpUrl(effLlm.baseUrl)) {
+                        MultimodalProtocol.GEMINI_NATIVE
+                    } else {
+                        MultimodalProtocol.OPENAI_AUDIO_CHAT
+                    }
+                    Triple(effLlm.baseUrl, effLlm.apiKey, fallbackProtocol)
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ApiSettingsScreen(
@@ -472,30 +554,12 @@ fun ApiSettingsScreen(
     var discoveredModels by remember { mutableStateOf<List<DiscoveredModelItem>>(emptyList()) }
 
     fun triggerModelDiscovery(slot: ModelCapabilitySlot) {
-        val (baseUrl, apiKey, protocol) = when (slot) {
-            ModelCapabilitySlot.STT -> Triple(
-                settings.sttConfig.baseUrl,
-                settings.sttConfig.apiKey,
-                MultimodalProtocol.OPENAI_AUDIO_CHAT
-            )
-            ModelCapabilitySlot.LLM -> {
-                val effKey = settings.llmConfig.apiKey.ifBlank {
-                    if (settings.sttConfig.protocol == SttProtocol.GEMINI_LIVE_WS ||
-                        EndpointResolver.isDeepSeekAsrEndpoint(settings.sttConfig.baseUrl)
-                    ) settings.sttConfig.apiKey else ""
-                }
-                Triple(
-                    settings.llmConfig.baseUrl,
-                    effKey,
-                    MultimodalProtocol.OPENAI_AUDIO_CHAT
-                )
-            }
-            ModelCapabilitySlot.MULTIMODAL -> Triple(
-                settings.multimodalConfig.baseUrl,
-                settings.multimodalConfig.apiKey,
-                settings.multimodalConfig.protocol
-            )
-        }
+        val (baseUrl, apiKey, protocol) = resolveModelDiscoveryEndpoint(
+            slot = slot,
+            settings = settings,
+            aiEngine = aiEngine,
+            hydratedVault = hydratedVault
+        )
         coroutineScope.launch {
             fetchingSlot = slot
             modelFetchErrors = modelFetchErrors - slot
@@ -529,35 +593,25 @@ fun ApiSettingsScreen(
     val isFullReady = readiness is ReadinessState.Ready
 
     pickerDialogSlot?.let { activeSlot ->
-        val activeBaseUrl: String
-        val activeApiKey: String
+        val (activeBaseUrl, activeApiKey, activeProtocol) = resolveModelDiscoveryEndpoint(
+            slot = activeSlot,
+            settings = settings,
+            aiEngine = aiEngine,
+            hydratedVault = hydratedVault
+        )
         val currentModel: String
-        val activeProtocol: MultimodalProtocol
         val activeThinkingMode: ThinkingMode
         when (activeSlot) {
             ModelCapabilitySlot.STT -> {
-                activeBaseUrl = settings.sttConfig.baseUrl
-                activeApiKey = settings.sttConfig.apiKey
                 currentModel = settings.sttConfig.model
-                activeProtocol = MultimodalProtocol.OPENAI_AUDIO_CHAT
                 activeThinkingMode = ThinkingMode.DISABLED
             }
             ModelCapabilitySlot.LLM -> {
-                activeBaseUrl = settings.llmConfig.baseUrl
-                activeApiKey = settings.llmConfig.apiKey.ifBlank {
-                    if (settings.sttConfig.protocol == SttProtocol.GEMINI_LIVE_WS ||
-                        EndpointResolver.isDeepSeekAsrEndpoint(settings.sttConfig.baseUrl)
-                    ) settings.sttConfig.apiKey else ""
-                }
                 currentModel = settings.llmConfig.model
-                activeProtocol = MultimodalProtocol.OPENAI_AUDIO_CHAT
                 activeThinkingMode = settings.llmConfig.thinkingMode
             }
             ModelCapabilitySlot.MULTIMODAL -> {
-                activeBaseUrl = settings.multimodalConfig.baseUrl
-                activeApiKey = settings.multimodalConfig.apiKey
                 currentModel = settings.multimodalConfig.model
-                activeProtocol = settings.multimodalConfig.protocol
                 activeThinkingMode = settings.multimodalConfig.thinkingMode
             }
         }
@@ -579,7 +633,20 @@ fun ApiSettingsScreen(
                         it.copy(sttConfig = it.sttConfig.copy(model = chosenId))
                     }
                     ModelCapabilitySlot.LLM -> repository.updateSettings {
-                        it.copy(llmConfig = it.llmConfig.copy(model = chosenId))
+                        val effLlm = aiEngine.resolveEffectiveLlmConfig(it)
+                        val nextLlm = if (it.llmConfig.apiKey.isBlank() &&
+                            !AiPipelineEngine.isLocalEndpoint(it.llmConfig.baseUrl) &&
+                            effLlm.apiKey.isNotBlank()
+                        ) {
+                            it.llmConfig.copy(
+                                presetId = effLlm.presetId,
+                                baseUrl = effLlm.baseUrl,
+                                model = chosenId
+                            )
+                        } else {
+                            it.llmConfig.copy(model = chosenId)
+                        }
+                        it.copy(llmConfig = nextLlm)
                     }
                     ModelCapabilitySlot.MULTIMODAL -> repository.updateSettings {
                         it.copy(multimodalConfig = it.multimodalConfig.copy(model = chosenId))

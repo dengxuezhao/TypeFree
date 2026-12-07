@@ -235,6 +235,7 @@ fun KeyboardScreen(
                         onInsertSpace = onInsertSpace, onBackspace = onBackspace,
                         hidePinnedInAll = settings.clipboardHidePinnedInAll,
                         bottomSymbols = settings.resolvedClipboardBottomSymbols(),
+                        commonPhrases = settings.snippets,
                         onAction = onAction
                     )
                     uiState.isExpressionPanelOpen -> ExpressionSymbolPanelHost(uiState, settings, onAction)

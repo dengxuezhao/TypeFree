@@ -19,6 +19,9 @@ import androidx.work.workDataOf
 import com.typefree.core.offline.LocalModelInstallStatus
 import com.typefree.core.offline.OfflineModelCatalog
 import com.typefree.ime.TypeFreeApp
+import com.typefree.ime.i18n.AppLang
+import com.typefree.ime.i18n.AppStrings
+import com.typefree.ime.ui.screens.offlineModelDisplayName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -40,37 +43,65 @@ class ModelDownloadWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
+    private fun resolveWorkerLang(): AppLang {
+        val raw = runCatching { TypeFreeApp.instance.repository.settings.value.appLanguage }.getOrNull()
+        return AppStrings.resolveLang(raw)
+    }
+
+    private fun localizedModelName(modelId: String, lang: AppLang): String {
+        val descriptor = OfflineModelCatalog.findById(modelId)
+        return if (descriptor != null) {
+            offlineModelDisplayName(descriptor, lang)
+        } else {
+            modelId.ifBlank {
+                AppStrings.pick(lang, "离线模型", "Offline Model", "離線模型")
+            }
+        }
+    }
+
     override suspend fun getForegroundInfo(): ForegroundInfo {
+        val lang = resolveWorkerLang()
         val modelId = inputData.getString(KEY_MODEL_ID).orEmpty()
-        val displayName = OfflineModelCatalog.findById(modelId)?.displayName
-            ?: modelId.ifBlank { "离线模型" }
+        val displayName = localizedModelName(modelId, lang)
         return createForegroundInfo(
             modelId = modelId,
             displayName = displayName,
             progressPercent = -1,
-            statusText = "正在连接安全 HTTPS 下载源…"
+            statusText = AppStrings.pick(
+                lang,
+                "正在连接安全 HTTPS 下载源…",
+                "Connecting to secure HTTPS source…",
+                "正在連線安全 HTTPS 下載源…"
+            ),
+            lang = lang
         )
     }
 
     override suspend fun doWork(): Result {
+        val lang = resolveWorkerLang()
         val modelId = inputData.getString(KEY_MODEL_ID)?.trim().orEmpty()
         if (modelId.isEmpty()) {
             return Result.failure(
                 workDataOf(
                     KEY_OUTCOME_TYPE to OUTCOME_DOWNLOAD_FAILED,
-                    KEY_ERROR_REASON to "缺少目标模型 ID"
+                    KEY_ERROR_REASON to AppStrings.pick(lang, "缺少目标模型 ID", "Missing target model ID", "缺少目標模型 ID")
                 )
             )
         }
 
         val allowDeleteOld = inputData.getBoolean(KEY_ALLOW_DELETE_OLD, false)
-        val displayName = OfflineModelCatalog.findById(modelId)?.displayName ?: modelId
+        val displayName = localizedModelName(modelId, lang)
         val registry = runCatching { TypeFreeApp.instance.localModelRegistry }.getOrNull()
             ?: return Result.failure(
                 workDataOf(
                     KEY_MODEL_ID to modelId,
                     KEY_OUTCOME_TYPE to OUTCOME_DOWNLOAD_FAILED,
-                    KEY_ERROR_REASON to "本机模型注册表未初始化"
+                    KEY_ERROR_REASON to AppStrings.pick(
+                        lang,
+                        "本机模型注册表未初始化",
+                        "Local model registry is not initialized",
+                        "本機模型註冊表未初始化"
+                    )
                 )
             )
 
@@ -80,7 +111,8 @@ class ModelDownloadWorker(
                     modelId = modelId,
                     displayName = displayName,
                     progressPercent = 0,
-                    statusText = "正在准备下载…"
+                    statusText = AppStrings.pick(lang, "正在准备下载…", "Preparing download…", "正在準備下載…"),
+                    lang = lang
                 )
             )
         }.onFailure { err ->
@@ -116,9 +148,21 @@ class ModelDownloadWorker(
                         lastStatus = rec.status
 
                         val statusText = if (rec.status == LocalModelInstallStatus.VERIFYING) {
-                            "正在 SHA-256 校验、解压与探活…"
+                            AppStrings.pick(
+                                lang,
+                                "正在 SHA-256 校验、解压与探活…",
+                                "Verifying SHA-256, extracting & probing…",
+                                "正在 SHA-256 校驗、解壓與探活…"
+                            )
                         } else {
-                            "已下载 ${formatShortSize(rec.downloadedBytes)} / ${formatShortSize(rec.totalBytes)} ($percent%)"
+                            val downloadedStr = formatShortSize(rec.downloadedBytes)
+                            val totalStr = formatShortSize(rec.totalBytes)
+                            AppStrings.pick(
+                                lang,
+                                "已下载 $downloadedStr / $totalStr ($percent%)",
+                                "Downloaded $downloadedStr / $totalStr ($percent%)",
+                                "已下載 $downloadedStr / $totalStr ($percent%)"
+                            )
                         }
 
                         runCatching {
@@ -137,7 +181,8 @@ class ModelDownloadWorker(
                                     modelId = modelId,
                                     displayName = displayName,
                                     progressPercent = if (rec.status == LocalModelInstallStatus.VERIFYING) -1 else percent,
-                                    statusText = statusText
+                                    statusText = statusText,
+                                    lang = lang
                                 )
                             )
                         }
@@ -166,7 +211,12 @@ class ModelDownloadWorker(
                     workDataOf(
                         KEY_MODEL_ID to modelId,
                         KEY_OUTCOME_TYPE to OUTCOME_NEEDS_DELETE_OLD,
-                        KEY_ERROR_REASON to "需要先删除同槽位旧模型以腾出存储空间"
+                        KEY_ERROR_REASON to AppStrings.pick(
+                            lang,
+                            "需要先删除同槽位旧模型以腾出存储空间",
+                            "Remove the previous model in this slot first to free storage",
+                            "需要先刪除同槽位舊模型以騰出儲存空間"
+                        )
                     )
                 )
 
@@ -174,7 +224,12 @@ class ModelDownloadWorker(
                     workDataOf(
                         KEY_MODEL_ID to modelId,
                         KEY_OUTCOME_TYPE to OUTCOME_INSUFFICIENT_DISK,
-                        KEY_ERROR_REASON to "可用存储空间不足（需要 ${formatShortSize(outcome.requiredBytes)}，当前仅剩 ${formatShortSize(outcome.availableBytes)}）"
+                        KEY_ERROR_REASON to AppStrings.pick(
+                            lang,
+                            "可用存储空间不足（需要 ${formatShortSize(outcome.requiredBytes)}，当前仅剩 ${formatShortSize(outcome.availableBytes)}）",
+                            "Insufficient storage (needs ${formatShortSize(outcome.requiredBytes)}, ${formatShortSize(outcome.availableBytes)} available)",
+                            "可用儲存空間不足（需要 ${formatShortSize(outcome.requiredBytes)}，目前僅剩 ${formatShortSize(outcome.availableBytes)}）"
+                        )
                     )
                 )
 
@@ -211,7 +266,12 @@ class ModelDownloadWorker(
                 workDataOf(
                     KEY_MODEL_ID to modelId,
                     KEY_OUTCOME_TYPE to OUTCOME_DOWNLOAD_FAILED,
-                    KEY_ERROR_REASON to (t.message ?: "模型下载异常中断")
+                    KEY_ERROR_REASON to (t.message ?: AppStrings.pick(
+                        lang,
+                        "模型下载异常中断",
+                        "Model download interrupted unexpectedly",
+                        "模型下載異常中斷"
+                    ))
                 )
             )
         }
@@ -221,14 +281,22 @@ class ModelDownloadWorker(
         modelId: String,
         displayName: String,
         progressPercent: Int,
-        statusText: String
+        statusText: String,
+        lang: AppLang = resolveWorkerLang()
     ): ForegroundInfo {
-        ensureNotificationChannel(applicationContext)
+        ensureNotificationChannel(applicationContext, lang)
         val cancelIntent = WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
         val indeterminate = progressPercent < 0
+        val title = AppStrings.pick(
+            lang,
+            "正在下载 $displayName",
+            "Downloading $displayName",
+            "正在下載 $displayName"
+        )
+        val cancelLabel = AppStrings.pick(lang, "取消", "Cancel", "取消")
         val notification = NotificationCompat.Builder(applicationContext, NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("正在下载 $displayName")
+            .setContentTitle(title)
             .setContentText(statusText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -236,7 +304,7 @@ class ModelDownloadWorker(
             .setProgress(100, progressPercent.coerceIn(0, 100), indeterminate)
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                "取消",
+                cancelLabel,
                 cancelIntent
             )
             .build()
@@ -320,17 +388,25 @@ class ModelDownloadWorker(
                 .cancelUniqueWork(uniqueWorkName(modelId))
         }
 
-        private fun ensureNotificationChannel(context: Context) {
+        private fun ensureNotificationChannel(
+            context: Context,
+            lang: AppLang = AppStrings.resolveLang(null)
+        ) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
             if (nm.getNotificationChannel(NOTIFICATION_CHANNEL_ID) != null) return
             val channel = NotificationChannel(
                 NOTIFICATION_CHANNEL_ID,
-                NOTIFICATION_CHANNEL_NAME,
+                AppStrings.pick(lang, NOTIFICATION_CHANNEL_NAME, "Offline Model Downloads", "離線模型下載"),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "离线语音与文本模型后台断点下载进度通知"
+                description = AppStrings.pick(
+                    lang,
+                    "离线语音与文本模型后台断点下载进度通知",
+                    "Progress notifications for user-initiated offline speech and text model downloads",
+                    "離線語音與文字模型背景斷點下載進度通知"
+                )
                 setShowBadge(false)
             }
             nm.createNotificationChannel(channel)

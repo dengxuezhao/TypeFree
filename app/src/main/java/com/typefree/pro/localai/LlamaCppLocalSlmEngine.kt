@@ -237,6 +237,8 @@ class LlamaCppLocalSlmEngine(
 
         val safeMaxTokens = request.maxTokens.coerceIn(1, MAX_GENERATE_TOKENS)
         val safeTemp = request.temperature.coerceIn(0.0f, 2.0f)
+        val resolvedLoraScale = resolveLoraScaleForTask(request.taskName)
+        val resolvedGbnfGrammar = resolveGbnfGrammarForTask(request.taskName)
 
         val stats = try {
             synchronized(engineLock) {
@@ -249,7 +251,9 @@ class LlamaCppLocalSlmEngine(
                     userPrompt = request.userPrompt,
                     maxTokens = safeMaxTokens,
                     temperature = safeTemp,
-                    allowPrefixCache = !request.incognito,
+                    allowPrefixCache = !request.incognito && resolvedLoraScale > 0.0f,
+                    loraScale = resolvedLoraScale,
+                    gbnfGrammar = resolvedGbnfGrammar,
                     callback = TokenCallback { piece ->
                         if (cancelled.get()) {
                             triggerNativeAbort()
@@ -380,6 +384,21 @@ class LlamaCppLocalSlmEngine(
         const val MAX_GENERATE_TOKENS: Int = 1024
         const val TOKEN_BATCH_INTERVAL_MS: Long = 30L
         const val ABORT_POLL_INTERVAL_MS: Long = 5L
+
+        const val LORA_SCALE_ACTIVE: Float = 1.0f
+        const val LORA_SCALE_BYPASS: Float = 0.0f
+
+        private val BYPASS_LORA_TASK_NAMES: Set<String> = setOf(
+            "ASK_AI_CARD",
+            "ASK_AI"
+        )
+
+        fun resolveLoraScaleForTask(taskName: String): Float {
+            val normalized = taskName.trim().uppercase(Locale.ROOT)
+            return if (normalized in BYPASS_LORA_TASK_NAMES) LORA_SCALE_BYPASS else LORA_SCALE_ACTIVE
+        }
+
+        fun resolveGbnfGrammarForTask(@Suppress("UNUSED_PARAMETER") taskName: String): String? = null
 
         fun defaultThreadCount(): Int {
             val cores = Runtime.getRuntime().availableProcessors()

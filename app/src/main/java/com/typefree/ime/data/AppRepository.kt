@@ -70,8 +70,14 @@ class AppRepository(
 
     internal val fallbackPredictionStore: PredictionStore = PredictionStore.inMemory()
 
-    private val _clipboardItems = MutableStateFlow(loadClipboardInternal())
+    private val _clipboardItems = MutableStateFlow(
+        pruneClipboardByRetention(loadClipboardInternal(), _settings.value.clipboardRetention)
+    )
     val clipboardItems: StateFlow<List<ClipboardEntry>> = _clipboardItems.asStateFlow()
+
+    init {
+        migrateLegacyPinnedClipboardToSnippetsIfNeeded()
+    }
 
     private val _isImeWindowVisible = MutableStateFlow(false)
     val isImeWindowVisible: StateFlow<Boolean> = _isImeWindowVisible.asStateFlow()
@@ -578,6 +584,7 @@ class AppRepository(
                 providerVault = safeVault,
                 snippets = safeSnippets,
                 historyRetention = parsed.historyRetention ?: HistoryRetention.FOREVER,
+                clipboardRetention = parsed.clipboardRetention ?: HistoryRetention.FOREVER,
                 translationTargets = safeTargets,
                 activeTranslateTarget = safeActiveTarget,
                 bubbleYRatio = if (parsed.bubbleYRatio in 0.08f..0.90f) parsed.bubbleYRatio else 0.48f,
@@ -662,9 +669,13 @@ class AppRepository(
         pinned: Boolean = false,
         nowMs: Long = System.currentTimeMillis()
     ): ClipboardEntry? {
-        if (!_settings.value.clipboardEnabled && !pinned) return null
+        val clipRetention = _settings.value.clipboardRetention
+        if ((!_settings.value.clipboardEnabled || clipRetention == HistoryRetention.NEVER) && !pinned) {
+            return null
+        }
+        val prunedBase = pruneClipboardByRetention(_clipboardItems.value, clipRetention, nowMs)
         val (updated, entry) = upsertClipboardList(
-            existing = _clipboardItems.value,
+            existing = prunedBase,
             rawText = rawText,
             forcePinned = pinned,
             nowMs = nowMs,
@@ -674,6 +685,155 @@ class AppRepository(
             saveClipboardList(updated)
         }
         return entry
+    }
+
+    private fun migrateLegacyPinnedClipboardToSnippetsIfNeeded() {
+        val migratedKey = "migrated_v403_pinned_clips_to_snippets"
+        if (publicStore.getBoolean(migratedKey, false)) return
+        val currentClips = _clipboardItems.value
+        val legacyPinned = currentClips.filter { it.isPinned && it.text.isNotBlank() }
+        if (legacyPinned.isNotEmpty()) {
+            val existingContents = _settings.value.snippets
+                .map { it.content.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            val migratedSnippets = legacyPinned.mapNotNull { clip ->
+                val clean = clip.text.trim()
+                if (clean.isEmpty() || !existingContents.add(clean)) null
+                else SnippetEntry(
+                    id = clip.id.ifBlank { UUID.randomUUID().toString() },
+                    title = "",
+                    voiceTriggers = "",
+                    flypyCode = "",
+                    content = clip.text,
+                    enabled = true
+                )
+            }
+            if (migratedSnippets.isNotEmpty()) {
+                updateSettings { curr ->
+                    curr.copy(snippets = curr.snippets + migratedSnippets)
+                }
+            }
+            val demoted = currentClips.map { if (it.isPinned) it.copy(isPinned = false, pinOrder = 0) else it }
+            saveClipboardList(demoted)
+        }
+        publicStore.putBoolean(migratedKey, true)
+    }
+
+    fun isSavedInCommonPhrases(rawText: String): Boolean {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) return false
+        return _settings.value.snippets.any { it.content.trim() == clean }
+    }
+
+    /**
+     * Toggles whether [rawText] is stored in the unified `常用语` (`settings.snippets`) list.
+     * Returns `true` if added to common phrases, `false` if removed.
+     */
+    fun toggleCommonPhraseFromClipboard(rawText: String): Boolean {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) return false
+        val capped = if (clean.length > MAX_CLIP_CHARS) clean.take(MAX_CLIP_CHARS) else clean
+        val existingSnippets = _settings.value.snippets
+        val matched = existingSnippets.firstOrNull { it.content.trim() == capped }
+        return if (matched != null) {
+            updateSettings { curr ->
+                curr.copy(snippets = curr.snippets.filterNot { it.content.trim() == capped })
+            }
+            val demoted = _clipboardItems.value.map {
+                if (it.text.trim() == capped && it.isPinned) it.copy(isPinned = false, pinOrder = 0) else it
+            }
+            if (demoted != _clipboardItems.value) {
+                saveClipboardList(demoted)
+            }
+            false
+        } else {
+            val newEntry = SnippetEntry(
+                id = UUID.randomUUID().toString(),
+                title = "",
+                voiceTriggers = "",
+                flypyCode = "",
+                content = capped,
+                enabled = true
+            )
+            updateSettings { curr ->
+                curr.copy(snippets = listOf(newEntry) + curr.snippets)
+            }
+            true
+        }
+    }
+
+    fun saveTextAsCommonPhrase(rawText: String): Boolean {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) return false
+        val capped = if (clean.length > MAX_CLIP_CHARS) clean.take(MAX_CLIP_CHARS) else clean
+        if (isSavedInCommonPhrases(capped)) return true
+        val newEntry = SnippetEntry(
+            id = UUID.randomUUID().toString(),
+            title = "",
+            voiceTriggers = "",
+            flypyCode = "",
+            content = capped,
+            enabled = true
+        )
+        updateSettings { curr ->
+            curr.copy(snippets = listOf(newEntry) + curr.snippets)
+        }
+        return true
+    }
+
+    fun upsertCommonPhrase(entry: SnippetEntry) {
+        val cleanContent = entry.content.trim()
+        if (cleanContent.isEmpty()) return
+        val normalized = entry.copy(
+            id = entry.id.ifBlank { UUID.randomUUID().toString() },
+            title = entry.title.trim(),
+            voiceTriggers = entry.voiceTriggers.trim(),
+            flypyCode = SnippetMatcher.normalizeFlypyCode(entry.flypyCode),
+            content = entry.content
+        )
+        updateSettings { curr ->
+            val exists = curr.snippets.any { it.id == normalized.id }
+            val next = if (exists) {
+                curr.snippets.map { if (it.id == normalized.id) normalized else it }
+            } else {
+                listOf(normalized) + curr.snippets
+            }
+            curr.copy(snippets = next)
+        }
+    }
+
+    fun deleteCommonPhrase(id: String) {
+        if (id.isBlank()) return
+        updateSettings { curr ->
+            curr.copy(snippets = curr.snippets.filterNot { it.id == id })
+        }
+    }
+
+    fun moveCommonPhrase(id: String, delta: Int) {
+        if (delta == 0 || id.isBlank()) return
+        updateSettings { curr ->
+            val list = curr.snippets.toMutableList()
+            val idx = list.indexOfFirst { it.id == id }
+            val targetIdx = idx + delta
+            if (idx < 0 || targetIdx !in list.indices) {
+                curr
+            } else {
+                val tmp = list[idx]
+                list[idx] = list[targetIdx]
+                list[targetIdx] = tmp
+                curr.copy(snippets = list)
+            }
+        }
+    }
+
+    fun deleteClipboardItems(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val curr = _clipboardItems.value
+        val updated = curr.filterNot { it.id in ids }
+        if (updated.size != curr.size) {
+            saveClipboardList(updated)
+        }
     }
 
     fun togglePinClipboardItem(id: String) {
@@ -721,6 +881,7 @@ class AppRepository(
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         val prevRetention = _settings.value.historyRetention
+        val prevClipRetention = _settings.value.clipboardRetention
         val updated = transform(_settings.value)
         _settings.value = updated
         dailyStatsStore.isStatsEnabled = updated.inputStatsEnabled
@@ -734,6 +895,12 @@ class AppRepository(
             if (pruned.size != _history.value.size) {
                 _history.value = pruned
                 publicStore.putString(KEY_HISTORY, gson.toJson(pruned))
+            }
+        }
+        if (updated.clipboardRetention != prevClipRetention) {
+            val prunedClips = pruneClipboardByRetention(_clipboardItems.value, updated.clipboardRetention)
+            if (prunedClips.size != _clipboardItems.value.size) {
+                saveClipboardList(prunedClips)
             }
         }
     }
@@ -1241,6 +1408,22 @@ class AppRepository(
                     val maxAge = retention.maxAgeMs ?: return records
                     val cutoff = nowMs - maxAge
                     records.filter { it.timestamp >= cutoff }
+                }
+            }
+        }
+
+        fun pruneClipboardByRetention(
+            entries: List<ClipboardEntry>,
+            retention: HistoryRetention,
+            nowMs: Long = System.currentTimeMillis()
+        ): List<ClipboardEntry> {
+            return when (retention) {
+                HistoryRetention.FOREVER -> entries
+                HistoryRetention.NEVER -> entries.filter { it.isPinned }
+                else -> {
+                    val maxAge = retention.maxAgeMs ?: return entries
+                    val cutoff = nowMs - maxAge
+                    entries.filter { it.isPinned || it.timestamp >= cutoff }
                 }
             }
         }

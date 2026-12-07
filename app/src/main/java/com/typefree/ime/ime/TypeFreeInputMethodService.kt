@@ -1042,6 +1042,15 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
             ImeUiAction.SaveSelectionToClipboard -> saveCurrentSelectionToClipboard()
             ImeUiAction.EnableClipboard -> enableClipboardFromKeyboard()
             ImeUiAction.OpenClipboardSettings -> openClipboardPreferencesInHostApp()
+            is ImeUiAction.OpenPhraseEditorInApp -> openClipboardPreferencesInHostApp(action.phraseId)
+            is ImeUiAction.MoveCommonPhrase -> {
+                performKeyFeedback(strong = false)
+                repository.moveCommonPhrase(action.id, action.delta)
+            }
+            is ImeUiAction.DeleteCommonPhrase -> {
+                performKeyFeedback(strong = false)
+                repository.deleteCommonPhrase(action.id)
+            }
         }
     }
 
@@ -1668,7 +1677,17 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
 
     private fun togglePinClipboardEntry(id: String) {
         performKeyFeedback(strong = false)
-        repository.togglePinClipboardItem(id)
+        val target = repository.clipboardItems.value.firstOrNull { it.id == id }
+        if (target != null) {
+            val added = repository.toggleCommonPhraseFromClipboard(target.text)
+            val lang = AppStrings.resolveLang(repository.settings.value.appLanguage)
+            showQuickActionToast(
+                if (added) AppStrings.pick(lang, "📌 已存入常用语", "📌 Saved to Phrases", "📌 已存入常用語")
+                else AppStrings.pick(lang, "已移出常用语", "Removed from Phrases", "已移出常用語")
+            )
+        } else {
+            repository.togglePinClipboardItem(id)
+        }
     }
 
     private fun deleteClipboardEntry(id: String) {
@@ -1698,8 +1717,9 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
         if (selected.isBlank()) return
         performKeyFeedback(strong = true)
         lastObservedSystemClip = selected.trim()
-        repository.recordClipboardText(selected, pinned = true)
-        showQuickActionToast("📌 已存为置顶常用语")
+        repository.saveTextAsCommonPhrase(selected)
+        val lang = AppStrings.resolveLang(repository.settings.value.appLanguage)
+        showQuickActionToast(AppStrings.pick(lang, "📌 已存为常用语", "📌 Saved to Phrases", "📌 已存為常用語"))
     }
 
     private fun enableClipboardFromKeyboard() {
@@ -1709,24 +1729,15 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
         syncSystemClipboardIfNeeded(allowFreshBanner = false)
     }
 
-    private fun openClipboardPreferencesInHostApp() {
+    private fun openClipboardPreferencesInHostApp(editPhraseId: String? = null) {
         performKeyFeedback(strong = false)
         tryAutoLearnFromRecentEdit()
-        try {
-            val intent = Intent().apply {
-                setClassName(packageName, "com.typefree.ime.MainActivity")
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                )
-                putExtra(AppDestinations.EXTRA_OPEN_TAB, AppDestinations.TAB_GENERAL)
-                putExtra(AppDestinations.EXTRA_SETTINGS_SUBTAB, AppDestinations.SUBTAB_PREFERENCES)
-            }
-            startActivity(intent)
-            requestHideSelf(0)
-        } catch (_: Exception) {
-        }
+        com.typefree.ime.ui.screens.ClipboardAndPhrasesNavigator.openInHostApp(
+            context = this,
+            editPhraseId = editPhraseId,
+            fromBackgroundService = true
+        )
+        requestHideSelf(0)
     }
 
     // -------------------------------------------------------------------------

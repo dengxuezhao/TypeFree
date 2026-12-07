@@ -1608,9 +1608,24 @@ class RimeDataManager(
     fun reloadActiveEnhancedSchemaSync(schemaId: String = activeSchemaProfile.schemaId): RimeDeploymentState = synchronized(deployLock) {
         val t0 = System.currentTimeMillis()
         val targetId = schemaId.ifBlank { activeSchemaProfile.schemaId }.ifBlank { "flypy" }
+        val sharedCompiledSchema = File(sharedDir, "build/$targetId.schema.yaml")
+        val userCompiledSchema = File(userDir, "build/$targetId.schema.yaml")
+        val sharedCompiledBackup = if (sharedCompiledSchema.isFile) {
+            runCatching { sharedCompiledSchema.readBytes() }.getOrNull()
+        } else {
+            null
+        }
+        val userCompiledBackup = if (userCompiledSchema.isFile) {
+            runCatching { userCompiledSchema.readBytes() }.getOrNull()
+        } else {
+            null
+        }
         return@synchronized try {
             sharedDir.mkdirs()
             userDir.mkdirs()
+            if (targetId == "flypy") {
+                ensurePrecompiledXiaoheBinariesPresent()
+            }
             val dictFile = File(sharedDir, "$targetId.dict.yaml")
             val briefSnap = File(sharedDir, "$targetId.brief.idx")
             if (dictFile.exists() && briefSnap.exists()) {
@@ -1620,10 +1635,24 @@ class RimeDataManager(
             ensureDefaultCustomYaml(sharedDir, primarySchemaId = targetId)
             rimeBridge.initialize(sharedDir.absolutePath, userDir.absolutePath)
             val ok = rimeBridge.deploy(targetId)
-            refreshEnhancedMetadataFromDir(sharedDir, targetId)
             if (!ok && rimeBridge.isNativeLoaded) {
+                if (sharedCompiledBackup != null && !sharedCompiledSchema.isFile) {
+                    runCatching {
+                        sharedCompiledSchema.parentFile?.mkdirs()
+                        sharedCompiledSchema.writeBytes(sharedCompiledBackup)
+                    }
+                }
+                if (userCompiledBackup != null && !userCompiledSchema.isFile) {
+                    runCatching {
+                        userCompiledSchema.parentFile?.mkdirs()
+                        userCompiledSchema.writeBytes(userCompiledBackup)
+                    }
+                }
+                hasOperationalNativeEngine = false
+                rimeBridge.selectSchema(targetId)
                 throw IllegalStateException("librime 原生重载未完成 ($targetId)")
             }
+            refreshEnhancedMetadataFromDir(sharedDir, targetId)
             val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
             val ready = RimeDeploymentState.Ready(
                 wordCount = rimeBridge.wordCount,

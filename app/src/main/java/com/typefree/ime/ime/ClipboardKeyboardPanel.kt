@@ -75,6 +75,9 @@ import androidx.compose.ui.zIndex
 import android.view.HapticFeedbackConstants
 import com.typefree.ime.data.ClipboardBottomSymbols
 import com.typefree.ime.data.ClipboardEntry
+import com.typefree.ime.data.SnippetEntry
+import com.typefree.ime.data.SnippetMatcher
+import com.typefree.ime.ui.screens.ClipboardAndPhrasesNavigator
 import com.typefree.ime.i18n.LocalAppLanguage
 import com.typefree.ime.i18n.tr
 import com.typefree.ime.ime.clipboard.ClipboardBigBangTokenizer
@@ -120,6 +123,7 @@ fun ClipboardKeyboardPanel(
     onBackspace: () -> Unit,
     hidePinnedInAll: Boolean = false,
     bottomSymbols: List<String> = ClipboardBottomSymbols.DEFAULT_SYMBOLS,
+    commonPhrases: List<SnippetEntry> = emptyList(),
     onAction: (ImeUiAction) -> Unit = {}
 ) {
     val palette = LocalTypeFreeKeyboardPalette.current
@@ -131,14 +135,26 @@ fun ClipboardKeyboardPanel(
         ClipboardBottomSymbols.sanitizeList(bottomSymbols)
     }
 
-    val pinnedCount = remember(items) { items.count { it.isPinned } }
+    val activePhrases = remember(commonPhrases) {
+        commonPhrases.filter { it.enabled && it.content.isNotBlank() }
+    }
+    val savedPhraseTexts = remember(commonPhrases) {
+        commonPhrases.map { it.content.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+    val pinnedCount = activePhrases.size
     val unpinnedCount = remember(items) { items.count { !it.isPinned } }
     val smartCount = remember(items) {
         items.count { ClipboardSmartExtractor.extractPrimary(it.text) != null }
     }
-    val filteredItems = remember(items, activeTab, hidePinnedInAll) {
-        val base = ClipboardSmartExtractor.filterItems(items, activeTab)
-        if (activeTab == ClipboardFilterTab.ALL && hidePinnedInAll) base.filterNot { it.isPinned } else base
+    val filteredItems = remember(items, activeTab, hidePinnedInAll, savedPhraseTexts) {
+        val marked = items.map { item ->
+            item.copy(isPinned = item.isPinned || item.text.trim() in savedPhraseTexts)
+        }
+        when (activeTab) {
+            ClipboardFilterTab.ALL -> if (hidePinnedInAll) marked.filterNot { it.isPinned } else marked
+            ClipboardFilterTab.PINNED -> emptyList()
+            ClipboardFilterTab.SMART -> ClipboardSmartExtractor.filterItems(marked, ClipboardFilterTab.SMART, false)
+        }
     }
 
     LaunchedEffect(confirmClearArmed) {
@@ -152,13 +168,13 @@ fun ClipboardKeyboardPanel(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // 1. Top 34.dp Header: Filter Tabs (or BigBang Header) + Actions + Close
+        // 1. Top 34.dp Header: Scrollable Left Tabs + Contextual Actions + Fixed Right Settings & Return
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(34.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             val activeBigBang = bigBangEntry
             if (isCustomizingSymbols) {
@@ -234,161 +250,195 @@ fun ClipboardKeyboardPanel(
                     )
                 }
             } else {
-                // Segmented Filter Track (`全部` | `常用` | `提取`)
+                // Constrained, horizontally-scrollable left cluster so fixed right buttons (Settings + Return)
+                // are never pushed off-screen on compact displays or across tabs.
                 Row(
                     modifier = Modifier
-                        .height(32.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(palette.capsuleTrackBg)
-                        .border(1.dp, palette.keyBorder, RoundedCornerShape(16.dp))
-                        .padding(3.dp),
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    ClipboardFilterPill(
-                        label = if (items.isNotEmpty()) tr("全部 ${items.size}", "All ${items.size}", "全部 ${items.size}") else tr("全部", "All", "全部"),
-                        selected = activeTab == ClipboardFilterTab.ALL,
-                        onClick = { activeTab = ClipboardFilterTab.ALL }
-                    )
-                    ClipboardFilterPill(
-                        label = if (pinnedCount > 0) tr("常用 $pinnedCount", "Pinned $pinnedCount", "常用 $pinnedCount") else tr("常用", "Pinned", "常用"),
-                        leadingIcon = TypeFreeIcons.Pin,
-                        selected = activeTab == ClipboardFilterTab.PINNED,
-                        onClick = { activeTab = ClipboardFilterTab.PINNED }
-                    )
-                    ClipboardFilterPill(
-                        label = if (smartCount > 0) tr("提取 $smartCount", "Smart $smartCount", "擷取 $smartCount") else tr("提取", "Smart", "擷取"),
-                        leadingIcon = TypeFreeIcons.CopilotStar,
-                        selected = activeTab == ClipboardFilterTab.SMART,
-                        onClick = { activeTab = ClipboardFilterTab.SMART }
-                    )
-                }
-            }
-
-            // Right Action Cluster
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                if (!clipboardEnabled) {
-                    Box(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(TypeFreeEmerald.copy(alpha = 0.16f))
-                            .border(1.dp, TypeFreeEmerald.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                            .clickable(onClick = onEnableClipboard)
-                            .padding(horizontal = 9.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tr("开启记录", "Enable", "開啟紀錄"),
-                            color = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF047857),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-                } else if (selectedEditorText.isNotBlank() && bigBangEntry == null) {
-                    Box(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(TypeFreeEmerald.copy(alpha = 0.15f))
-                            .border(1.dp, TypeFreeEmerald.copy(alpha = 0.48f), RoundedCornerShape(14.dp))
-                            .clickable(onClick = onSaveSelectionToClipboard)
-                            .padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tr("+ 存选区", "+ Save", "+ 存選區"),
-                            color = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF047857),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                if (clipboardEnabled && activeTab == ClipboardFilterTab.ALL && pinnedCount > 0 && bigBangEntry == null) {
-                    val activeTint = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF047857)
-                    Box(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (hidePinnedInAll) TypeFreeEmerald.copy(alpha = 0.16f) else palette.keyCapBg
-                            )
-                            .border(
-                                1.dp,
-                                if (hidePinnedInAll) TypeFreeEmerald.copy(alpha = 0.55f) else palette.keyBorder,
-                                RoundedCornerShape(14.dp)
-                            )
-                            .clickable { onAction(ImeUiAction.ToggleClipboardHidePinned) }
-                            .padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (hidePinnedInAll) tr("已隐置顶", "Pinned Hidden", "已隱置頂") else tr("隐置顶", "Hide Pinned", "隱置頂"),
-                            color = if (hidePinnedInAll) activeTint else palette.keyTextMuted,
-                            fontSize = 10.5.sp,
-                            fontWeight = if (hidePinnedInAll) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                if (clipboardEnabled && unpinnedCount > 0 && bigBangEntry == null) {
-                    val clearBg by animateColorAsState(
-                        targetValue = if (confirmClearArmed) {
-                            TypeFreeRose.copy(alpha = 0.16f)
-                        } else {
-                            palette.keyCapBg
-                        },
-                        animationSpec = tween(140),
-                        label = "clearBg"
-                    )
-                    val clearBorder = if (confirmClearArmed) {
-                        TypeFreeRose.copy(alpha = 0.6f)
-                    } else {
-                        palette.keyBorder
-                    }
+                    // Segmented Filter Track (`全部` | `常用` | `提取`)
                     Row(
                         modifier = Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(clearBg)
-                            .border(1.dp, clearBorder, RoundedCornerShape(14.dp))
-                            .clickable {
-                                if (confirmClearArmed) {
-                                    confirmClearArmed = false
-                                    onClearUnpinned()
-                                } else {
-                                    confirmClearArmed = true
-                                }
-                            }
-                            .padding(horizontal = 8.dp),
+                            .height(31.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.capsuleTrackBg)
+                            .border(1.dp, palette.keyBorder, RoundedCornerShape(16.dp))
+                            .padding(2.5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.spacedBy(1.5.dp)
                     ) {
-                        Icon(
-                            imageVector = TypeFreeIcons.Trash,
-                            contentDescription = tr("清空未置顶", "Clear Unpinned", "清空未置頂"),
-                            tint = if (confirmClearArmed) TypeFreeRose else palette.keyTextMuted,
-                            modifier = Modifier.size(12.5.dp)
+                        ClipboardFilterPill(
+                            label = if (items.isNotEmpty()) tr("全部 ${items.size}", "All ${items.size}", "全部 ${items.size}") else tr("全部", "All", "全部"),
+                            selected = activeTab == ClipboardFilterTab.ALL,
+                            onClick = { activeTab = ClipboardFilterTab.ALL }
                         )
-                        if (confirmClearArmed) {
+                        ClipboardFilterPill(
+                            label = if (pinnedCount > 0) tr("常用 $pinnedCount", "Pinned $pinnedCount", "常用 $pinnedCount") else tr("常用", "Pinned", "常用"),
+                            leadingIcon = TypeFreeIcons.Pin,
+                            selected = activeTab == ClipboardFilterTab.PINNED,
+                            onClick = { activeTab = ClipboardFilterTab.PINNED }
+                        )
+                        ClipboardFilterPill(
+                            label = if (smartCount > 0) tr("提取 $smartCount", "Smart $smartCount", "擷取 $smartCount") else tr("提取", "Smart", "擷取"),
+                            leadingIcon = TypeFreeIcons.CopilotStar,
+                            selected = activeTab == ClipboardFilterTab.SMART,
+                            onClick = { activeTab = ClipboardFilterTab.SMART }
+                        )
+                    }
+
+                    if (activeTab == ClipboardFilterTab.PINNED) {
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(TypeFreeEmerald.copy(alpha = 0.16f))
+                                .border(1.dp, TypeFreeEmerald.copy(alpha = 0.52f), RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onAction(ImeUiAction.OpenPhraseEditorInApp(ClipboardAndPhrasesNavigator.EDIT_ID_NEW))
+                                }
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                text = tr("确认?", "Sure?", "確認?"),
-                                color = TypeFreeRose,
-                                fontSize = 11.sp,
+                                text = tr("+ 新建", "+ New", "+ 新增"),
+                                color = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF047857),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    } else if (!clipboardEnabled) {
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(TypeFreeEmerald.copy(alpha = 0.16f))
+                                .border(1.dp, TypeFreeEmerald.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                                .clickable(onClick = onEnableClipboard)
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = tr("开启记录", "Enable", "開啟紀錄"),
+                                color = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF047857),
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
                         }
                     }
-                }
 
+                    if (selectedEditorText.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(TypeFreeEmerald.copy(alpha = 0.15f))
+                                .border(1.dp, TypeFreeEmerald.copy(alpha = 0.48f), RoundedCornerShape(14.dp))
+                                .clickable(onClick = onSaveSelectionToClipboard)
+                                .padding(horizontal = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = tr("+ 存选区", "+ Save", "+ 存選區"),
+                                color = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF047857),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (clipboardEnabled && activeTab == ClipboardFilterTab.ALL && pinnedCount > 0) {
+                        val activeTint = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF047857)
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (hidePinnedInAll) TypeFreeEmerald.copy(alpha = 0.16f) else palette.keyCapBg
+                                )
+                                .border(
+                                    1.dp,
+                                    if (hidePinnedInAll) TypeFreeEmerald.copy(alpha = 0.55f) else palette.keyBorder,
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable { onAction(ImeUiAction.ToggleClipboardHidePinned) }
+                                .padding(horizontal = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (hidePinnedInAll) tr("已隐置顶", "Pinned Hidden", "已隱置頂") else tr("隐置顶", "Hide Pinned", "隱置頂"),
+                                color = if (hidePinnedInAll) activeTint else palette.keyTextMuted,
+                                fontSize = 10.sp,
+                                fontWeight = if (hidePinnedInAll) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (clipboardEnabled && activeTab != ClipboardFilterTab.PINNED && unpinnedCount > 0) {
+                        val clearBg by animateColorAsState(
+                            targetValue = if (confirmClearArmed) {
+                                TypeFreeRose.copy(alpha = 0.16f)
+                            } else {
+                                palette.keyCapBg
+                            },
+                            animationSpec = tween(140),
+                            label = "clearBg"
+                        )
+                        val clearBorder = if (confirmClearArmed) {
+                            TypeFreeRose.copy(alpha = 0.6f)
+                        } else {
+                            palette.keyBorder
+                        }
+                        Row(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .widthIn(min = 28.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(clearBg)
+                                .border(1.dp, clearBorder, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    if (confirmClearArmed) {
+                                        confirmClearArmed = false
+                                        onClearUnpinned()
+                                    } else {
+                                        confirmClearArmed = true
+                                    }
+                                }
+                                .padding(horizontal = if (confirmClearArmed) 7.dp else 0.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)
+                        ) {
+                            Icon(
+                                imageVector = TypeFreeIcons.Trash,
+                                contentDescription = tr("清空未置顶", "Clear Unpinned", "清空未置頂"),
+                                tint = if (confirmClearArmed) TypeFreeRose else palette.keyTextMuted,
+                                modifier = Modifier.size(12.5.dp)
+                            )
+                            if (confirmClearArmed) {
+                                Text(
+                                    text = tr("确认?", "Sure?", "確認?"),
+                                    color = TypeFreeRose,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Fixed Right Action Cluster (Settings + Unified Return Button — always anchored & visible)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 // Manage Snippets / Settings Icon Button
                 Box(
                     modifier = Modifier
@@ -454,6 +504,82 @@ fun ClipboardKeyboardPanel(
                         },
                         onBack = { bigBangEntry = null }
                     )
+                }
+
+                activeTab == ClipboardFilterTab.PINNED -> {
+                    if (activePhrases.isEmpty()) {
+                        ClipboardEmptyOrDisabledCard(
+                            title = tr("暂无常用语", "No Common Phrases", "暫無常用語"),
+                            subtitle = tr(
+                                "点击任意剪贴板卡片的图钉即可存入常用语，或点「+ 新建」添加邮箱、地址、`/xx` 快捷码与语音口令",
+                                "Tap the pin icon on any clip to save here, or tap '+ New' to add phrases, `/xx` codes & voice triggers",
+                                "點擊任意剪貼簿卡片的圖釘即可存入常用語，或點「+ 新增」設定信箱、地址、`/xx` 快捷碼與語音口令"
+                            ),
+                            primaryActionLabel = if (selectedEditorText.isNotBlank()) {
+                                tr("📌 将当前选中文字存为常用语", "📌 Save Selection as Phrase", "📌 將目前選取文字存為常用語")
+                            } else {
+                                tr("+ 新建常用语", "+ New Phrase", "+ 新增常用語")
+                            },
+                            onPrimaryAction = if (selectedEditorText.isNotBlank()) {
+                                onSaveSelectionToClipboard
+                            } else {
+                                { onAction(ImeUiAction.OpenPhraseEditorInApp(ClipboardAndPhrasesNavigator.EDIT_ID_NEW)) }
+                            }
+                        )
+                    } else {
+                        val nowMs = remember(activePhrases) { System.currentTimeMillis() }
+                        val canReorder = activePhrases.size > 1
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            itemsIndexed(
+                                items = activePhrases,
+                                key = { _, p -> "phrase_${p.id}" }
+                            ) { idx, phrase ->
+                                val normCode = remember(phrase.flypyCode) {
+                                    SnippetMatcher.normalizeFlypyCode(phrase.flypyCode)
+                                }
+                                val titleClean = phrase.title.trim().takeIf { it.isNotEmpty() && it != phrase.content.trim() }
+                                val phraseMetaBadge = remember(normCode, titleClean) {
+                                    when {
+                                        normCode.isNotEmpty() && titleClean != null -> "$normCode · ${titleClean.take(5)}"
+                                        normCode.isNotEmpty() -> normCode
+                                        titleClean != null -> "📌 ${titleClean.take(7)}"
+                                        else -> "📌 常用"
+                                    }
+                                }
+                                val syntheticClip = remember(phrase.id, phrase.content) {
+                                    ClipboardEntry(
+                                        id = phrase.id,
+                                        text = phrase.content,
+                                        timestamp = nowMs,
+                                        isPinned = true
+                                    )
+                                }
+                                ClipboardItemCard(
+                                    entry = syntheticClip,
+                                    nowMs = nowMs,
+                                    onPasteFull = { onPasteText(phrase.content) },
+                                    onPasteExtracted = { token -> onPasteText(token) },
+                                    onOpenBigBang = { bigBangEntry = syntheticClip },
+                                    onTogglePin = null,
+                                    onEditPhrase = { onAction(ImeUiAction.OpenPhraseEditorInApp(phrase.id)) },
+                                    phraseBadgeLabel = phraseMetaBadge,
+                                    onDelete = { onAction(ImeUiAction.DeleteCommonPhrase(phrase.id)) },
+                                    onMoveEarlier = if (canReorder && idx > 0) {
+                                        { onAction(ImeUiAction.MoveCommonPhrase(phrase.id, -1)) }
+                                    } else null,
+                                    onMoveLater = if (canReorder && idx < activePhrases.lastIndex) {
+                                        { onAction(ImeUiAction.MoveCommonPhrase(phrase.id, 1)) }
+                                    } else null
+                                )
+                            }
+                        }
+                    }
                 }
 
                 !clipboardEnabled -> {
@@ -1490,22 +1616,22 @@ private fun ClipboardFilterPill(
             .clip(RoundedCornerShape(13.dp))
             .background(if (selected) palette.capsuleSelectedBg else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp),
+            .padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (leadingIcon != null) {
             Icon(
                 imageVector = leadingIcon,
                 contentDescription = null,
                 tint = if (selected) palette.keyTextPrimary else palette.keyTextMuted,
-                modifier = Modifier.size(11.dp)
+                modifier = Modifier.size(10.dp)
             )
         }
         Text(
             text = label,
             color = if (selected) palette.keyTextPrimary else palette.keyTextMuted,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
         )
@@ -1519,10 +1645,12 @@ private fun ClipboardItemCard(
     onPasteFull: () -> Unit,
     onPasteExtracted: (String) -> Unit,
     onOpenBigBang: () -> Unit,
-    onTogglePin: () -> Unit,
+    onTogglePin: (() -> Unit)?,
     onDelete: () -> Unit,
     onMoveEarlier: (() -> Unit)? = null,
-    onMoveLater: (() -> Unit)? = null
+    onMoveLater: (() -> Unit)? = null,
+    onEditPhrase: (() -> Unit)? = null,
+    phraseBadgeLabel: String? = null
 ) {
     val palette = LocalTypeFreeKeyboardPalette.current
     val appLang = LocalAppLanguage.current
@@ -1590,29 +1718,47 @@ private fun ClipboardItemCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                if (!entry.isPinned && primarySmart != null && !showSeparateSmartChip) {
+                if (phraseBadgeLabel != null) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(5.dp))
                             .background(TypeFreeEmerald.copy(alpha = 0.15f))
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
-                            text = primarySmart.kind.badgePrefix,
+                            text = phraseBadgeLabel,
                             color = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF047857),
                             fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                } else {
+                    if (!entry.isPinned && primarySmart != null && !showSeparateSmartChip) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(TypeFreeEmerald.copy(alpha = 0.15f))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = primarySmart.kind.localizedBadgePrefix(appLang),
+                                color = if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF047857),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Text(
+                        text = displayTime,
+                        color = palette.keyTextMuted,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Text(
-                    text = displayTime,
-                    color = palette.keyTextMuted,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
 
             val isReorderCard = onMoveEarlier != null || onMoveLater != null
@@ -1688,22 +1834,42 @@ private fun ClipboardItemCard(
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (entry.isPinned) TypeFreeAmber.copy(alpha = 0.18f) else Color.Transparent
+                if (onEditPhrase != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(palette.cardElevatedBg)
+                            .clickable(onClick = onEditPhrase),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "✎",
+                            color = palette.keyTextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
                         )
-                        .clickable(onClick = onTogglePin),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = TypeFreeIcons.Pin,
-                        contentDescription = if (entry.isPinned) "取消置顶" else "置顶常用",
-                        tint = if (entry.isPinned) TypeFreeAmber else palette.keyTextMuted,
-                        modifier = Modifier.size(12.5.dp)
-                    )
+                    }
+                }
+
+                if (onTogglePin != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (entry.isPinned) TypeFreeAmber.copy(alpha = 0.18f) else Color.Transparent
+                            )
+                            .clickable(onClick = onTogglePin),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = TypeFreeIcons.Pin,
+                            contentDescription = if (entry.isPinned) "移出常用语" else "存入常用语",
+                            tint = if (entry.isPinned) TypeFreeAmber else palette.keyTextMuted,
+                            modifier = Modifier.size(12.5.dp)
+                        )
+                    }
                 }
 
                 Box(

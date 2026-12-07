@@ -312,6 +312,60 @@ class RimeInputEngine(
     }
 
     private fun onCharInput(ch: Char, nowMillis: Long): EngineResult {
+        // 0. Slash (`/`): idle enters `/xx` snippet mode (on both 26-key and T9!), `//` commits literal `/`
+        if (ch == '/') {
+            return when {
+                currentRawCode.isEmpty() && t9PendingCommittedPrefix.isEmpty() -> {
+                    currentRawCode = "/"
+                    rimeBridge.clearComposition()
+                    syncState(nowMillis)
+                    EngineResult.Consumed
+                }
+                currentRawCode == "/" -> {
+                    clear()
+                    lastCommittedText = "/"
+                    EngineResult.Commit("/", remainComposing = false)
+                }
+                else -> {
+                    val pushed = flush()
+                    val out = pushed + '/'
+                    lastCommittedText = out
+                    EngineResult.Commit(out, remainComposing = false)
+                }
+            }
+        }
+
+        // 0b. Active `/xx` custom snippet mode (accepts `a-z` on 26-key/T9-strip and `2-9` digits on T9)
+        if (currentRawCode.startsWith("/")) {
+            if (ch in 'a'..'z' || ch in 'A'..'Z' || (isT9Mode && T9PinyinHelper.isT9Digit(ch))) {
+                if (currentRawCode.length < 8) {
+                    currentRawCode += ch.lowercaseChar()
+                    syncState(nowMillis)
+                }
+                return EngineResult.Consumed
+            }
+            if ((ch == ';' || ch == '；') && currentRawCode.length > 1) {
+                return when {
+                    _state.value.candidates.size >= 2 -> select(1)
+                    _state.value.candidates.size == 1 -> select(0)
+                    else -> {
+                        clear()
+                        EngineResult.Consumed
+                    }
+                }
+            }
+            if (currentRawCode == "/") {
+                clear()
+                val out = "/$ch"
+                lastCommittedText = out
+                return EngineResult.Commit(out, remainComposing = false)
+            }
+            val pushed = flush()
+            val out = pushed + ch
+            if (out.isNotBlank()) lastCommittedText = out
+            return EngineResult.Commit(out, remainComposing = false)
+        }
+
         // T9 9-key Pinyin mode: route digits `2-9` and syllable delimiter `'` directly into Rime `t9` schema;
         // any other character (punctuation, symbols, 0/1) flushes active composition and commits directly.
         if (isT9Mode) {
@@ -350,58 +404,6 @@ class RimeInputEngine(
             if (out.isNotBlank()) {
                 lastCommittedText = out
             }
-            return EngineResult.Commit(out, remainComposing = false)
-        }
-
-        // 0. Slash (`/`): idle enters `/xx` snippet mode, `//` commits literal `/`
-        if (ch == '/') {
-            return when {
-                currentRawCode.isEmpty() -> {
-                    currentRawCode = "/"
-                    rimeBridge.clearComposition()
-                    syncState(nowMillis)
-                    EngineResult.Consumed
-                }
-                currentRawCode == "/" -> {
-                    clear()
-                    lastCommittedText = "/"
-                    EngineResult.Commit("/", remainComposing = false)
-                }
-                else -> {
-                    val pushed = flush()
-                    val out = pushed + '/'
-                    lastCommittedText = out
-                    EngineResult.Commit(out, remainComposing = false)
-                }
-            }
-        }
-
-        // 0b. Active `/xx` custom snippet mode
-        if (currentRawCode.startsWith("/")) {
-            if (ch in 'a'..'z' || ch in 'A'..'Z') {
-                currentRawCode += ch.lowercaseChar()
-                syncState(nowMillis)
-                return EngineResult.Consumed
-            }
-            if ((ch == ';' || ch == '；') && currentRawCode.length > 1) {
-                return when {
-                    _state.value.candidates.size >= 2 -> select(1)
-                    _state.value.candidates.size == 1 -> select(0)
-                    else -> {
-                        clear()
-                        EngineResult.Consumed
-                    }
-                }
-            }
-            if (currentRawCode == "/") {
-                clear()
-                val out = "/$ch"
-                lastCommittedText = out
-                return EngineResult.Commit(out, remainComposing = false)
-            }
-            val pushed = flush()
-            val out = pushed + ch
-            if (out.isNotBlank()) lastCommittedText = out
             return EngineResult.Commit(out, remainComposing = false)
         }
 
@@ -533,9 +535,6 @@ class RimeInputEngine(
 
     private fun onBackspace(nowMillis: Long): EngineResult {
         if (currentRawCode.isEmpty() && t9PendingCommittedPrefix.isEmpty()) return EngineResult.PassThrough
-        if (isT9Mode) {
-            return onT9Backspace(nowMillis)
-        }
         if (currentRawCode.startsWith(";") || currentRawCode.startsWith("/")) {
             currentRawCode = currentRawCode.dropLast(1)
             if (currentRawCode.isEmpty()) {
@@ -544,6 +543,9 @@ class RimeInputEngine(
                 syncState(nowMillis)
             }
             return EngineResult.Consumed
+        }
+        if (isT9Mode) {
+            return onT9Backspace(nowMillis)
         }
 
         rimeBridge.processKey(RimeBridge.XK_BackSpace, 0)
@@ -645,7 +647,7 @@ class RimeInputEngine(
 
     private fun onEnter(): EngineResult {
         if (currentRawCode.isEmpty() && t9PendingCommittedPrefix.isEmpty()) return EngineResult.PassThrough
-        if (isT9Mode) {
+        if (isT9Mode && !currentRawCode.startsWith("/") && !currentRawCode.startsWith(";")) {
             val text = flush()
             return if (text.isNotEmpty()) {
                 EngineResult.Commit(text, remainComposing = false)
@@ -708,6 +710,24 @@ class RimeInputEngine(
             _state.value = EngineState()
             return
         }
+        if (currentRawCode.startsWith(";") || currentRawCode.startsWith("/")) {
+            val merged = CandidateMerger.mergeCandidates(
+                rawCode = currentRawCode,
+                engineCandidates = emptyList(),
+                normalizedSnippets = normalizedSnippets,
+                lastCommittedText = lastCommittedText,
+                nowMillis = nowMillis,
+                includeBuiltInQuickSymbols = currentRawCode.startsWith(";")
+            )
+            _state.value = EngineState(
+                preedit = currentRawCode,
+                rawCode = currentRawCode,
+                candidates = merged,
+                hasMore = false,
+                isComposing = true
+            )
+            return
+        }
         if (isT9Mode) {
             val rimeCtx = if (currentRawCode.isNotEmpty()) {
                 rimeBridge.getContext(currentMaxCandidates)
@@ -767,24 +787,6 @@ class RimeInputEngine(
                 hasMore = rimeCtx.hasMore,
                 isComposing = true,
                 t9Syllables = syllables
-            )
-            return
-        }
-        if (currentRawCode.startsWith(";") || currentRawCode.startsWith("/")) {
-            val merged = CandidateMerger.mergeCandidates(
-                rawCode = currentRawCode,
-                engineCandidates = emptyList(),
-                normalizedSnippets = normalizedSnippets,
-                lastCommittedText = lastCommittedText,
-                nowMillis = nowMillis,
-                includeBuiltInQuickSymbols = currentRawCode.startsWith(";")
-            )
-            _state.value = EngineState(
-                preedit = currentRawCode,
-                rawCode = currentRawCode,
-                candidates = merged,
-                hasMore = false,
-                isComposing = true
             )
             return
         }

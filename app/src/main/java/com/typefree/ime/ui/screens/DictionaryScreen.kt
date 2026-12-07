@@ -410,7 +410,10 @@ fun DictionaryScreen(repository: AppRepository) {
         }
 
         if (primarySectionTab == 1) {
-            item(key = "snippets_intro_and_actions") {
+            item(key = "snippets_unified_jump_card") {
+                val enabledCount = snippets.count { it.enabled }
+                val codedCount = snippets.count { SnippetMatcher.normalizeFlypyCode(it.flypyCode).isNotEmpty() }
+                val voiceCount = snippets.count { SnippetMatcher.parseTriggerList(it.voiceTriggers).isNotEmpty() }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
@@ -423,34 +426,20 @@ fun DictionaryScreen(repository: AppRepository) {
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = TypeFreeEmerald.copy(alpha = 0.10f),
-                            border = BorderStroke(0.8.dp, TypeFreeEmerald.copy(alpha = 0.40f))
-                        ) {
-                            Text(
-                                text = tr(
-                                    "用于键盘打字输入 `;` + 缩写码秒出长句；若需点击卡片直接粘贴，请使用键盘剪贴板置顶常用语",
-                                    "Type `;` or `/` + shortcut code on the keyboard to expand phrases; to tap-to-paste cards, pin items in the keyboard clipboard.",
-                                    "用於鍵盤打字輸入 `;` + 縮寫碼秒出長句；若需點擊卡片直接貼上，請使用鍵盤剪貼簿置頂常用語"
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TypeFreeEmerald,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
-                            )
-                        }
                         Text(
-                            text = tr("双通道瞬时展开（0ms 免经过大模型）", "Dual-Channel Instant Expansion (0ms, No LLM)", "雙通道瞬時展開（0ms 免經過大模型）"),
+                            text = tr(
+                                "常用语已统一收纳至「通用 → 剪贴板与常用语」",
+                                "Common Phrases Unified in General → Clipboard & Phrases",
+                                "常用語已統一收納至「一般 → 剪貼簿與常用語」"
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = tr(
-                                "• 语音触发：按住麦克风说出设定的口令（如「发我的邮箱」），识别命中后直接上屏完整文本，零延迟零幻觉。\n• 小鹤编码触发：在「鹤」模式下输入快捷码（推荐以分号开头，如 ;sd、;yx、;dz），唯一候选自动上屏且不影响内置 ;q / ;w 快符。",
-                                "• Voice trigger: Hold Mic and speak a trigger phrase (e.g. \"send my email\") to insert the full text immediately with zero latency.\n• Code trigger: Type a shortcut code (e.g. /sd, /yx, /dz or ;xx) on the keyboard to auto-expand without interfering with quick symbols.",
-                                "• 語音觸發：按住麥克風說出設定的口令（如「發我的信箱」），識別命中後直接上屏完整文字，零延遲零幻覺。\n• 編碼觸發：在鍵盤輸入快捷碼（如 ;sd、;yx、;dz），唯一候選自動上屏且不影響內建快符。"
+                                "当前已启用 $enabledCount / ${snippets.size} 条（含 `/xx` 编码触发 $codedCount 条、语音口令 $voiceCount 条）。同一条常用语同时支持键盘「常用」点选粘贴、26 键与九键 `/` 引导展开及语音口令。",
+                                "$enabledCount / ${snippets.size} enabled ($codedCount with `/xx` codes, $voiceCount with voice triggers). Shared across tap-to-paste, 26-key/9-key `/` expansion, and voice triggers.",
+                                "目前已啟用 $enabledCount / ${snippets.size} 筆（含 `/xx` 編碼 $codedCount 筆、語音口令 $voiceCount 筆）。"
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -461,104 +450,26 @@ fun DictionaryScreen(repository: AppRepository) {
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Button(
-                                onClick = {
-                                    editingSnippet = null
-                                    showSnippetDialog = true
-                                },
+                                onClick = { ClipboardAndPhrasesNavigator.openInHostApp(context) },
                                 modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = TypeFreeEmerald)
+                            ) {
+                                Text(tr("前往「剪贴板与常用语」管理", "Open Clipboard & Phrases", "前往「剪貼簿與常用語」管理"), fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    ClipboardAndPhrasesNavigator.openInHostApp(
+                                        context,
+                                        editPhraseId = ClipboardAndPhrasesNavigator.EDIT_ID_NEW
+                                    )
+                                },
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(tr("新建口令短语", "New Snippet", "新增口令片語"), fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                            if (snippets.isEmpty()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        repository.updateSettings {
-                                            it.copy(snippets = DefaultPresets.defaultSnippets())
-                                        }
-                                        Toast.makeText(
-                                            context,
-                                            AppStrings.pick(appLang, "已载入示例短语模板", "Sample snippet templates loaded", "已載入範例片語範本"),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    },
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text(tr("载入模板", "Load Samples", "載入範本"), maxLines = 1)
-                                }
+                                Text(tr("+ 新建", "+ New", "+ 新增"))
                             }
                         }
                     }
-                }
-            }
-
-            if (snippets.isEmpty()) {
-                item(key = "snippets_empty") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = tr("尚无口令短语", "No Snippets Yet", "尚無口令片語"),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = tr(
-                                    "点击上方「新建口令短语」添加邮箱、地址、发票抬头或高频客服回复。",
-                                    "Tap \"New Snippet\" above to add emails, addresses, billing info, or frequent replies.",
-                                    "點選上方「新增口令片語」新增信箱、地址、發票抬頭或高頻回覆。"
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            } else {
-                items(snippets, key = { "snip_${it.id}" }) { snip ->
-                    SnippetEntryCard(
-                        snippet = snip,
-                        onToggleEnabled = { enabled ->
-                            repository.updateSettings { curr ->
-                                curr.copy(
-                                    snippets = curr.snippets.map {
-                                        if (it.id == snip.id) it.copy(enabled = enabled) else it
-                                    }
-                                )
-                            }
-                        },
-                        onEdit = {
-                            editingSnippet = snip
-                            showSnippetDialog = true
-                        },
-                        onDelete = {
-                            repository.updateSettings { curr ->
-                                curr.copy(snippets = curr.snippets.filterNot { it.id == snip.id })
-                            }
-                            Toast.makeText(
-                                context,
-                                AppStrings.pick(appLang, "已删除短语「${snip.title}」", "Deleted snippet \"${snip.title}\"", "已刪除片語「${snip.title}」"),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    )
                 }
             }
         } else if (primarySectionTab == 2) {
@@ -573,7 +484,11 @@ fun DictionaryScreen(repository: AppRepository) {
                 SchemaArchetype.SENTENCE_PINYIN -> tr("整句拼音", "Sentence Pinyin", "整句拼音")
             }
             val dispProfileName = localizeProfileDisplayName(activeProfile.schemaId, activeProfile.displayName, appLang)
-            val dispSchemeLabel = AppStrings.inputSchemeLabel(settings.inputScheme, appLang)
+            val dispSchemeLabel = AppStrings.inputSchemeLabel(
+                settings.inputScheme,
+                appLang,
+                settings.doublePinyinLayout
+            )
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),

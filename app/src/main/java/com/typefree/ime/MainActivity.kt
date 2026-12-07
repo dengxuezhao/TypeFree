@@ -63,6 +63,8 @@ class MainActivity : ComponentActivity() {
     private val voiceAiSubTabState = mutableIntStateOf(AppDestinations.SUBTAB_VOICE_MAIN)
     private val openOfflineModelsState = mutableStateOf(false)
     private val openInsightsState = mutableStateOf(false)
+    private val openClipboardManagerState = mutableStateOf(false)
+    private val pendingEditPhraseIdState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,6 +108,8 @@ class MainActivity : ComponentActivity() {
                     val currentVoiceAiSubTab by voiceAiSubTabState
                     val shouldOpenOfflineModels by openOfflineModelsState
                     val shouldOpenInsights by openInsightsState
+                    val shouldOpenClipboardManager by openClipboardManagerState
+                    val pendingEditPhraseId by pendingEditPhraseIdState
 
                     if (!settings.onboardingCompleted) {
                         OnboardingFlowScreen(
@@ -124,11 +128,19 @@ class MainActivity : ComponentActivity() {
                             voiceAiSubTab = currentVoiceAiSubTab,
                             openOfflineModels = shouldOpenOfflineModels,
                             openInsights = shouldOpenInsights,
+                            openClipboardManager = shouldOpenClipboardManager,
+                            pendingEditPhraseId = pendingEditPhraseId,
                             onSelectTab = { newTab ->
                                 selectedTabState.intValue = newTab.coerceIn(
                                     AppDestinations.TAB_HOME,
                                     AppDestinations.TAB_GENERAL
                                 )
+                            },
+                            onConsumeOpenClipboardManager = {
+                                openClipboardManagerState.value = false
+                            },
+                            onConsumeEditPhraseId = {
+                                pendingEditPhraseIdState.value = null
                             },
                             onNavigateToVoiceAiSubTab = { subTab ->
                                 voiceAiSubTabState.intValue = subTab.coerceIn(
@@ -196,6 +208,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyNavigationIntent(intent: Intent?, savedInstanceState: Bundle?) {
+        if (intent?.getBooleanExtra(AppDestinations.EXTRA_OPEN_CLIPBOARD_MANAGER, false) == true) {
+            intent.removeExtra(AppDestinations.EXTRA_OPEN_CLIPBOARD_MANAGER)
+            openClipboardManagerState.value = true
+        }
+        val editPhraseExtra = intent?.getStringExtra(AppDestinations.EXTRA_EDIT_PHRASE_ID)?.trim()
+        if (!editPhraseExtra.isNullOrBlank()) {
+            intent.removeExtra(AppDestinations.EXTRA_EDIT_PHRASE_ID)
+            pendingEditPhraseIdState.value = editPhraseExtra
+            openClipboardManagerState.value = true
+        }
+
         val openTabExtra = if (intent?.hasExtra(AppDestinations.EXTRA_OPEN_TAB) == true) {
             val v = intent.getIntExtra(AppDestinations.EXTRA_OPEN_TAB, AppDestinations.TAB_HOME)
             intent.removeExtra(AppDestinations.EXTRA_OPEN_TAB)
@@ -248,12 +271,16 @@ private fun TypeFreeMainScaffold(
     voiceAiSubTab: Int,
     openOfflineModels: Boolean,
     openInsights: Boolean = false,
+    openClipboardManager: Boolean = false,
+    pendingEditPhraseId: String? = null,
     onSelectTab: (Int) -> Unit,
     onNavigateToVoiceAiSubTab: (Int) -> Unit,
     onOpenOfflineModels: () -> Unit,
     onConsumeOpenOfflineModels: () -> Unit,
     onOpenInsights: () -> Unit = {},
     onConsumeOpenInsights: () -> Unit = {},
+    onConsumeOpenClipboardManager: () -> Unit = {},
+    onConsumeEditPhraseId: () -> Unit = {},
     onKeyboardSubTabChanged: (Int) -> Unit,
     onVoiceAiSubTabChanged: (Int) -> Unit
 ) {
@@ -356,7 +383,11 @@ private fun TypeFreeMainScaffold(
                     onSubTabChanged = onVoiceAiSubTabChanged
                 )
                 AppDestinations.TAB_GENERAL -> GeneralSettingsScreen(
-                    repository = repository
+                    repository = repository,
+                    initialOpenClipboardManager = openClipboardManager,
+                    onConsumeOpenClipboardManager = onConsumeOpenClipboardManager,
+                    pendingEditPhraseId = pendingEditPhraseId,
+                    onConsumeEditPhraseId = onConsumeEditPhraseId
                 )
                 else -> HomeSetupScreen(
                     repository = repository,

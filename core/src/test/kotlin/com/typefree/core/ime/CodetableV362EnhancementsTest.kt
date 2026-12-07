@@ -449,12 +449,12 @@ class CodetableV362EnhancementsTest {
             for (c in "ab") coord.onCharKey(c)
             assertEquals(listOf("单"), coord.snapshotUi().candidates.map { it.commitText })
 
-            // Disabling naturalContinuationEnabled falls back to Rime candidates only
+            // Disabling naturalContinuationEnabled on FIXED_YINXING suppresses Rime `~` completions too
             coord.reset()
             coord.setSingleCharModeEnabled(false)
             coord.setNaturalContinuationEnabled(false)
             for (c in "aaa") coord.onCharKey(c)
-            assertEquals(listOf("八词", "九词"), coord.snapshotUi().candidates.map { it.commitText })
+            assertEquals(emptyList<String>(), coord.snapshotUi().candidates.map { it.commitText })
         } finally {
             tempDir.deleteRecursively()
         }
@@ -929,5 +929,213 @@ class CodetableV362EnhancementsTest {
         }
         assertEquals("功能表", suggested?.word)
         assertEquals("gnbn", suggested?.code)
+    }
+
+    @Test
+    fun `14_mi10_ultra_xiaohe_completion_suppression_has_more_and_minimal_flypy_toml_self_heal`() {
+        val extBFish = "\uD867\uDF7E" // 𩽾
+        val dictLines = sequenceOf(
+            "---",
+            "name: flypy",
+            "sort: original",
+            "...",
+            "和\th",
+            "化\th",
+            "哈\tha",
+            "何必\thb",
+            "安\tan",
+            "$extBFish\tana",
+            "案\tanb",
+            "按\tanf",
+            "按\tanfn",
+            "安防\tanfg",
+            "安抚\tanfu",
+            "会在\thvzd",
+            "汇总\thvzs",
+            "会做\thvzo",
+            "灰枣\thvzc",
+            "丁\tokhguu",
+            "百\tokhgbd"
+        )
+        val index = BriefPrefixIndex.buildFromDictLines(
+            mainDictLines = dictLines,
+            gt4GuardTwoPrefixes = setOf("ok", "os")
+        )
+        val port = ScriptedRimePort { raw ->
+            when (raw) {
+                "h" -> RimeDecodeFrame(
+                    rawInput = "h",
+                    preedit = "h",
+                    candidates = listOf(
+                        "和" to "",
+                        "化" to "",
+                        "哈" to "~a",
+                        "何必" to "〔~b〕",
+                        "好" to "[~c]",
+                        "花" to "(~x)",
+                        "海" to "（~d）"
+                    ),
+                    hasMore = true
+                )
+                "i" -> RimeDecodeFrame(
+                    rawInput = "i",
+                    preedit = "i",
+                    candidates = listOf("一" to "~b", "以" to "〔~c〕"),
+                    hasMore = true
+                )
+                "an" -> RimeDecodeFrame(
+                    rawInput = "an",
+                    preedit = "an",
+                    candidates = listOf(
+                        "安" to "",
+                        extBFish to "~a",
+                        "案" to "〔~b〕",
+                        "按" to "~f"
+                    ),
+                    hasMore = true
+                )
+                "anf" -> RimeDecodeFrame(
+                    rawInput = "anf",
+                    preedit = "anf",
+                    candidates = listOf(
+                        "按" to "",
+                        "安防" to "~g",
+                        "安抚" to "〔~u〕"
+                    ),
+                    hasMore = true
+                )
+                "hvz" -> RimeDecodeFrame(
+                    rawInput = "hvz",
+                    preedit = "hvz",
+                    candidates = listOf(
+                        "会在" to "~d",
+                        "汇总" to "~s",
+                        "会做" to "~o",
+                        "灰枣" to "~c"
+                    ),
+                    hasMore = true
+                )
+                "okhg" -> RimeDecodeFrame(
+                    rawInput = "okhg",
+                    preedit = "okhg",
+                    candidates = listOf("丁" to "~uu", "百" to "〔~bd〕"),
+                    hasMore = false
+                )
+                else -> RimeDecodeFrame(rawInput = raw, preedit = raw, candidates = emptyList())
+            }
+        }
+        val coord = TypeFreeKeyCoordinator(
+            profile = SchemaProfile.defaultXiaoheFlypy(),
+            rimePort = port,
+            reverseSplitEngine = ReverseSplitEngine(index),
+            naturalContinuationLimit = 3
+        )
+
+        // 1) Exact 1-brief (`h`), 2-brief (`an`), 3-brief (`anf`) suppress 100% of `~` completions and clear hasMoreCandidates
+        coord.onCharKey('h')
+        val hSnap = coord.snapshotUi()
+        assertEquals(listOf("和", "化"), hSnap.candidates.map { it.commitText })
+        assertFalse("hasMoreCandidates must be false when Rime page already hit suppressed completions", hSnap.hasMoreCandidates)
+        coord.reset()
+
+        for (c in "an") coord.onCharKey(c)
+        val anSnap = coord.snapshotUi()
+        assertEquals(listOf("安"), anSnap.candidates.map { it.commitText })
+        assertFalse(anSnap.hasMoreCandidates)
+        coord.reset()
+
+        for (c in "anf") coord.onCharKey(c)
+        val anfSnap = coord.snapshotUi()
+        assertEquals(listOf("按"), anfSnap.candidates.map { it.commitText })
+        assertFalse(anfSnap.hasMoreCandidates)
+        coord.reset()
+
+        // 2) Single-letter unassigned key (`i`) suppresses 4-code `~` completions
+        coord.onCharKey('i')
+        val iSnap = coord.snapshotUi()
+        assertEquals(emptyList<String>(), iSnap.candidates.map { it.commitText })
+        assertFalse(iSnap.hasMoreCandidates)
+        coord.reset()
+
+        // 3) Empty 3-code prefix (`hvz`): caps at 3 continuations + clears hasMoreCandidates; disabling toggle suppresses all
+        for (c in "hvz") coord.onCharKey(c)
+        val hvzSnap = coord.snapshotUi()
+        assertEquals(listOf("会在", "汇总", "会做"), hvzSnap.candidates.map { it.commitText })
+        assertFalse(hvzSnap.hasMoreCandidates)
+
+        coord.setNaturalContinuationEnabled(false)
+        val hvzDisabledSnap = coord.snapshotUi()
+        assertEquals(emptyList<String>(), hvzDisabledSnap.candidates.map { it.commitText })
+        assertFalse(hvzDisabledSnap.hasMoreCandidates)
+        coord.setNaturalContinuationEnabled(true)
+        coord.reset()
+
+        // 4) Extended >4-code prefix (`okhg -> 丁 ~uu`) remains unsuppressed regardless of naturalContinuationEnabled
+        for (c in "okhg") coord.onCharKey(c)
+        assertEquals(listOf("丁", "百"), coord.snapshotUi().candidates.map { it.commitText })
+        coord.setNaturalContinuationEnabled(false)
+        assertEquals(listOf("丁", "百"), coord.snapshotUi().candidates.map { it.commitText })
+        coord.setNaturalContinuationEnabled(true)
+        coord.reset()
+
+        // 5) Wildcard backtick (`h``) Tier 3 prefix fallback and PUSH_TOPUP_CODE / SENTENCE_PINYIN remain unaffected
+        coord.onCharKey('h')
+        coord.onCharKey('`')
+        val wildcardCands = coord.snapshotUi().candidates.map { it.commitText }
+        assertTrue("Wildcard h` must still derive single-char completions, got $wildcardCands", "哈" in wildcardCands)
+        coord.reset()
+
+        val pushCoord = TypeFreeKeyCoordinator(
+            profile = SchemaProfile(
+                schemaId = "xkjd6",
+                displayName = "星空键道6",
+                archetype = com.typefree.core.ime.profile.SchemaArchetype.PUSH_TOPUP_CODE,
+                maxCodeLength = 0
+            ),
+            rimePort = port
+        )
+        pushCoord.onCharKey('h')
+        assertTrue("PUSH_TOPUP_CODE must retain Rime completions", pushCoord.snapshotUi().candidates.size > 2)
+
+        // 6) Minimal converted `flypy.schema.yaml` without `max_code_length` + legacy `PUSH_TOPUP_CODE` typefree.toml self-heal
+        val minimalConvertedFlypyYaml = """
+            schema:
+              schema_id: flypy
+              name: 小鹤音形
+            engine:
+              translators:
+                - table_translator
+            speller:
+              alphabet: "abcdefghijklmnopqrstuvwxyz"
+              auto_select: true
+            translator:
+              dictionary: flypy
+        """.trimIndent()
+        val freshInspected = com.typefree.core.ime.profile.SchemaInspector.inspect(minimalConvertedFlypyYaml)
+        assertEquals(com.typefree.core.ime.profile.SchemaArchetype.FIXED_YINXING, freshInspected.archetype)
+        assertEquals(4, freshInspected.maxCodeLength)
+        assertTrue(freshInspected.reverseSplitEnabled)
+        assertTrue(freshInspected.fifthKeyTopCommit)
+        assertTrue(freshInspected.autoCommitUniqueFull)
+
+        val staleMisclassifiedToml = """
+            schema_id = "flypy"
+            display_name = "小鹤音形"
+            archetype = "PUSH_TOPUP_CODE"
+            max_code_length = 0
+            reverse_split_enabled = false
+            fifth_key_top_commit = false
+            auto_commit_unique_full = false
+            direct_commands_enabled = true
+        """.trimIndent()
+        val healedProfile = com.typefree.core.ime.profile.SchemaInspector.inspect(
+            schemaYaml = minimalConvertedFlypyYaml,
+            tomlOverrideContent = staleMisclassifiedToml
+        )
+        assertEquals(com.typefree.core.ime.profile.SchemaArchetype.FIXED_YINXING, healedProfile.archetype)
+        assertEquals(4, healedProfile.maxCodeLength)
+        assertTrue(healedProfile.reverseSplitEnabled)
+        assertTrue(healedProfile.fifthKeyTopCommit)
+        assertTrue(healedProfile.autoCommitUniqueFull)
     }
 }

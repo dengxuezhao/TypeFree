@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -178,27 +179,21 @@ fun SharedNineGridNumberPad(
 ) {
     val palette = LocalTypeFreeKeyboardPalette.current
     val metrics = LocalKeyboardMetrics.current
-    val keyFeedback = LocalKeyFeedbackTrigger.current
-    val hostView = LocalView.current
-    val railItemHeight = (35f * metrics.widthScale).dp
-    val railFontSize = (15.5f * metrics.widthScale).sp
+    val railFontSize = (15.5f * metrics.keyFontScale).sp
 
     Row(modifier = modifier.fillMaxSize()) {
-        // Left Column (0.92f): Scrollable math/format symbols (3f) + Slot-1 Return/ABC (1f)
+        // Left Column (0.92f): Scrollable 3D math/format symbol keycaps (3f) + Slot-1 Return/ABC (1f)
         Column(
             modifier = Modifier
                 .weight(0.92f)
                 .fillMaxHeight()
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(3f)
                     .fillMaxWidth()
-                    .padding(NINE_GRID_CELL_PAD)
-                    .clip(RoundedCornerShape(NINE_GRID_KEY_CORNER))
-                    .background(palette.keyCapSecondaryBg)
-                    .border(0.8.dp, palette.keyBorder, RoundedCornerShape(NINE_GRID_KEY_CORNER))
             ) {
+                val itemCellHeight = maxHeight / 4f
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -207,47 +202,17 @@ fun SharedNineGridNumberPad(
                         items = NineGridErgonomicsPolicy.NINE_GRID_SIDE_SYMBOLS,
                         key = { idx, sym -> "ng_sym_${idx}_$sym" }
                     ) { idx, sym ->
-                        val symInteraction = remember { MutableInteractionSource() }
-                        LaunchedEffect(symInteraction) {
-                            symInteraction.interactions.collect { ev ->
-                                if (ev is PressInteraction.Press) {
-                                    keyFeedback.onTouchFeedback(
-                                        HapticTier.ALPHA_KEY,
-                                        hostView,
-                                        KeySoundType.STANDARD,
-                                        true
-                                    )
-                                }
-                            }
-                        }
-                        val symPressed by symInteraction.collectIsPressedAsState()
-                        Box(
+                        T93dRailKeycapItem(
+                            label = sym,
+                            keyId = "ng_rail_$idx",
+                            fontSize = railFontSize,
+                            isHighlighted = false,
+                            applyOpticalSymbolCenter = true,
+                            onClick = { onCommitDigitOrSymbol(sym) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(railItemHeight)
-                                .background(if (symPressed) palette.capsuleSelectedBg else Color.Transparent)
-                                .clickable(
-                                    interactionSource = symInteraction,
-                                    indication = null,
-                                    onClick = { onCommitDigitOrSymbol(sym) }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = sym,
-                                fontSize = railFontSize,
-                                fontWeight = FontWeight.Medium,
-                                color = palette.keyTextPrimary,
-                                maxLines = 1,
-                                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                            )
-                        }
-                        if (idx < NineGridErgonomicsPolicy.NINE_GRID_SIDE_SYMBOLS.lastIndex) {
-                            HorizontalDivider(
-                                thickness = 0.5.dp,
-                                color = palette.keyBorder.copy(alpha = 0.55f)
-                            )
-                        }
+                                .height(itemCellHeight)
+                        )
                     }
                 }
             }

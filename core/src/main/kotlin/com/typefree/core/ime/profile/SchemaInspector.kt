@@ -431,7 +431,19 @@ object SchemaInspector {
         }
 
         return if (!tomlOverrideContent.isNullOrBlank()) {
-            TypeFreeTomlParser.parse(tomlOverrideContent, baseProfile = inferred)
+            val overridden = TypeFreeTomlParser.parse(tomlOverrideContent, baseProfile = inferred)
+            val isFlypyFamily = meta.schemaId.equals("flypy", ignoreCase = true) ||
+                meta.schemaId.startsWith("flypy_", ignoreCase = true) ||
+                meta.displayName.contains("小鹤音形")
+            if (isFlypyFamily &&
+                inferred.archetype == SchemaArchetype.FIXED_YINXING &&
+                overridden.archetype == SchemaArchetype.PUSH_TOPUP_CODE &&
+                overridden.maxCodeLength == 0
+            ) {
+                inferred
+            } else {
+                overridden
+            }
         } else {
             inferred
         }
@@ -441,6 +453,9 @@ object SchemaInspector {
         val sid = meta.schemaId.lowercase()
         val name = meta.displayName
         val desc = meta.description
+        if (sid == "flypy" || sid.startsWith("flypy_") || name.contains("小鹤音形")) {
+            return false
+        }
         val hasTableTranslator = meta.translators.any {
             it == "table_translator" || it.startsWith("table_translator@")
         }

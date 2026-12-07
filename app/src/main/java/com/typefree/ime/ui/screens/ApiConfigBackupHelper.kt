@@ -112,6 +112,7 @@ object ApiConfigBackupHelper {
         "useSurroundingContext",
         "autoLearnDictionary",
         "historyRetention",
+        "clipboardRetention",
         "bubbleEnabled",
         "translationTargets",
         "activeTranslateTarget",
@@ -509,8 +510,34 @@ object ApiConfigBackupHelper {
             )
         }
 
+        val mergedSettingsWithPinnedPhrases = if (parsedPinnedClipboard.isNotEmpty()) {
+            val seen = baseOutcome.settings.snippets.map { it.content.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+            val migrated = parsedPinnedClipboard.mapNotNull { clip ->
+                val clean = clip.text.trim()
+                if (clean.isEmpty() || !seen.add(clean)) null
+                else SnippetEntry(
+                    id = clip.id.ifBlank { java.util.UUID.randomUUID().toString() },
+                    title = "",
+                    voiceTriggers = "",
+                    flypyCode = "",
+                    content = clip.text,
+                    enabled = true
+                )
+            }
+            if (migrated.isNotEmpty()) {
+                baseOutcome.settings.copy(snippets = baseOutcome.settings.snippets + migrated)
+            } else {
+                baseOutcome.settings
+            }
+        } else {
+            baseOutcome.settings
+        }
+
         return Result.success(
-            baseOutcome.copy(mergeSummary = mergeSummary)
+            baseOutcome.copy(
+                settings = mergedSettingsWithPinnedPhrases,
+                mergeSummary = mergeSummary
+            )
         )
     }
 
@@ -681,6 +708,10 @@ object ApiConfigBackupHelper {
             val retention = rootObj.optString("historyRetention")?.let { rawRet ->
                 HistoryRetention.entries.firstOrNull { it.name.equals(rawRet, ignoreCase = true) }
             } ?: existingSettings.historyRetention
+
+            val clipRetention = rootObj.optString("clipboardRetention")?.let { rawRet ->
+                HistoryRetention.entries.firstOrNull { it.name.equals(rawRet, ignoreCase = true) }
+            } ?: existingSettings.clipboardRetention
 
             val sttObj = rootObj.optObject("sttConfig")
             val mergedStt = if (sttObj != null) {
@@ -1094,6 +1125,7 @@ object ApiConfigBackupHelper {
                 autoLearnDictionary = rootObj.optBoolean("autoLearnDictionary")
                     ?: existingSettings.autoLearnDictionary,
                 historyRetention = retention,
+                clipboardRetention = clipRetention,
                 bubbleEnabled = rootObj.optBoolean("bubbleEnabled")
                     ?: existingSettings.bubbleEnabled,
                 translationTargets = mergedTargets,
