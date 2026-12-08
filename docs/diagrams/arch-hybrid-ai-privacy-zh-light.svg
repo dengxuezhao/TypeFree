@@ -1,0 +1,216 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 684" width="1200" height="684">
+  <defs>
+    <linearGradient id="canvasBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F4F8F6" />
+      <stop offset="35%" stop-color="#FAFAF9" />
+      <stop offset="100%" stop-color="#FAFAF9" />
+    </linearGradient>
+    <radialGradient id="topGlow" cx="18%" cy="0%" r="55%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="secGlow" cx="45%" cy="32%" r="38%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.045" />
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#0F172A" fill-opacity="0.055" />
+    </pattern>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.06" />
+    </filter>
+    <marker id="arrowEm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#059669" />
+    </marker>
+    <marker id="arrowSky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0284C7" />
+    </marker>
+    <marker id="arrowAmb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#D97706" />
+    </marker>
+    <marker id="arrowVio" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#7C3AED" />
+    </marker>
+    <marker id="arrowGray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#94A3B8" />
+    </marker>
+    <linearGradient id="twBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#142322" />
+      <stop offset="55%" stop-color="#0E1418" />
+      <stop offset="100%" stop-color="#080B0F" />
+    </linearGradient>
+    <linearGradient id="twWing" x1="0%" y1="50%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1199" height="683" rx="20" fill="url(#canvasBg)" stroke="#0F172A" stroke-opacity="0.10" stroke-width="1" />
+  <rect x="1" y="1" width="1198" height="682" rx="19.5" fill="url(#dotGrid)" />
+  <rect x="1" y="1" width="1198" height="682" rx="19.5" fill="url(#topGlow)" />
+  <rect x="1" y="1" width="1198" height="682" rx="19.5" fill="url(#secGlow)" />
+
+  <g transform="translate(36, 26) scale(0.39)">
+    <rect width="108" height="108" rx="26" fill="url(#twBg)" stroke="#34D399" stroke-opacity="0.4" stroke-width="2" />
+    <rect x="47.5" y="42" width="11" height="40" rx="5.5" fill="#FFFFFF" />
+    <path d="M26 37 C36 37 46 37 56 35 C68 32.5 76 28 83 22" fill="none" stroke="url(#twWing)" stroke-width="9.5" stroke-linecap="round" />
+    <path d="M64 46 C72 44 78 40 83 35" fill="none" stroke="#38BDF8" stroke-width="5.2" stroke-linecap="round" opacity="0.85" />
+    <circle cx="31" cy="54" r="5" fill="#FFFFFF" opacity="0.9" />
+  </g>
+  <text x="92" y="44" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="18.5" font-weight="700" letter-spacing="-0.2" fill="#0F172A">TypeFree · 混合 AI 路由与零信任隐私边界</text>
+  <text x="92" y="65" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.8" fill="#475569">全链路本地优先 · 敏感界面自动熔断 · 端侧任务级 LoRA 旁路 · 上云前占位脱敏与本地无损回填</text>
+  <rect x="1050" y="34" width="114" height="26" rx="6" fill="#F0F9FF" stroke="#0284C7" stroke-opacity="0.30" stroke-width="1" /><text x="1107.0" y="47.5" text-anchor="middle" dominant-baseline="central" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#0369A1">Zero Telemetry</text><rect x="916" y="34" width="126" height="26" rx="6" fill="#ECFDF5" stroke="#059669" stroke-opacity="0.32" stroke-width="1" /><text x="979.0" y="47.5" text-anchor="middle" dominant-baseline="central" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#065F46">LocalPiiRedactor</text><rect x="790" y="34" width="118" height="26" rx="6" fill="#FFFBEB" stroke="#D97706" stroke-opacity="0.38" stroke-width="1" /><text x="849.0" y="47.5" text-anchor="middle" dominant-baseline="central" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#92400E">On-Device First</text>
+  <line x1="36" y1="86" x2="1164" y2="86" stroke="#0F172A" stroke-opacity="0.09" stroke-width="1" />
+
+  <rect x="36" y="102" width="768" height="544" rx="16" fill="#FFFFFF" stroke="#059669" stroke-opacity="0.34" stroke-width="1.2" filter="url(#cardShadow)" />
+  <text x="56" y="124" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" letter-spacing="0.6" fill="#065F46">DEVICE-ONLY LOCAL BOUNDARY · 设备本地可信执行域</text>
+
+  <!-- Col 1: Trigger -> Meltdown -> Router -->
+  <rect x="54" y="138" width="222" height="122" rx="11" fill="#F8FAFC" stroke="#0F172A" stroke-opacity="0.09" stroke-width="1" />
+  <circle cx="70" cy="157" r="3.5" fill="#047857" />
+  <text x="81" y="157" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">触发与音频采集</text>
+  <circle cx="70" cy="181" r="2.2" fill="#047857" opacity="0.88" />
+<text x="79" y="185" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">入口：</tspan>长按空格 / 胶囊 / 划词问AI</text>
+<circle cx="70" cy="205" r="2.2" fill="#047857" opacity="0.88" />
+<text x="79" y="209" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">采集：</tspan>16kHz PCM · 耳语增益</text>
+<circle cx="70" cy="229" r="2.2" fill="#047857" opacity="0.88" />
+<text x="79" y="233" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">体验：</tspan>外放媒体自动避让恢复</text>
+
+  <line x1="165" y1="260" x2="165" y2="288" stroke="#DC2626" stroke-width="1.5" marker-end="url(#arrowGray)" />
+
+  <rect x="54" y="292" width="222" height="122" rx="11" fill="#FEF2F2" stroke="#DC2626" stroke-opacity="0.38" stroke-width="1" />
+  <circle cx="70" cy="311" r="3.5" fill="#DC2626" />
+  <text x="81" y="311" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#991B1B">敏感场景熔断门控</text>
+  <circle cx="70" cy="335" r="2.2" fill="#DC2626" opacity="0.88" />
+<text x="79" y="339" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">识别：</tspan>密码框 / 银行 / 支付 App</text>
+<circle cx="70" cy="359" r="2.2" fill="#DC2626" opacity="0.88" />
+<text x="79" y="363" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">无痕：</tspan>一键停录、停学、禁悬浮球</text>
+<circle cx="70" cy="383" r="2.2" fill="#DC2626" opacity="0.88" />
+<text x="79" y="387" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">原则：</tspan>绝不上传未聚焦聊天文本</text>
+
+  <line x1="165" y1="414" x2="165" y2="442" stroke="#059669" stroke-width="1.5" marker-end="url(#arrowEm)" />
+
+  <rect x="54" y="446" width="222" height="126" rx="11" fill="#F8FAFC" stroke="#059669" stroke-opacity="0.34" stroke-width="1" />
+  <circle cx="70" cy="465" r="3.5" fill="#047857" />
+  <text x="81" y="465" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">智能路由规划器</text>
+  <circle cx="70" cy="489" r="2.2" fill="#047857" opacity="0.88" />
+<text x="79" y="493" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">三模式：</tspan>仅离线 / 混合 / 仅云端</text>
+<circle cx="70" cy="513" r="2.2" fill="#047857" opacity="0.88" />
+<text x="79" y="517" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">容灾：</tspan>断网或超时自动降级离线</text>
+<circle cx="70" cy="537" r="2.2" fill="#047857" opacity="0.88" />
+<text x="79" y="541" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">凭证：</tspan>Provider Vault 自动继承</text>
+
+  <!-- Diagnostic Footer inside Local Col 1 -->
+  <rect x="54" y="584" width="222" height="46" rx="9" fill="#F3F4F6" stroke="#0F172A" stroke-opacity="0.09" stroke-width="1" />
+  <text x="66" y="601" dominant-baseline="central" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#065F46">ImeDiagnosticLogger v2</text>
+  <text x="66" y="618" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="9.5" fill="#5B6779">双槽环形快照 · 仅记耗时与错误码</text>
+
+  <!-- Routing branches from OfflineRoutePlanner (x=276) into Top Amber Track & Bottom Sky Gate -->
+  <path d="M 276 485 L 296 485 L 296 232 L 312 232" fill="none" stroke="#D97706" stroke-width="1.7" marker-end="url(#arrowAmb)" />
+  <path d="M 276 510 L 296 510 L 296 436 L 312 436" fill="none" stroke="#0284C7" stroke-width="1.7" marker-end="url(#arrowSky)" />
+
+  <!-- Top Track: 100% On-Device Offline (:local_ai) -->
+  <rect x="316" y="138" width="470" height="196" rx="12" fill="#FFFDF7" stroke="#D97706" stroke-opacity="0.42" stroke-width="1.2" />
+  <rect x="316" y="138" width="470" height="32" rx="12" fill="#FFFBEB" opacity="0.9" />
+  <rect x="316" y="156" width="470" height="14" fill="#FFFBEB" opacity="0.9" />
+  <circle cx="333" cy="154" r="3.5" fill="#B45309" />
+  <text x="344" y="154" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.5" font-weight="700" fill="#92400E">纯端侧离线路径（:local_ai 独立进程 · 零网络出站）</text>
+
+  <rect x="330" y="182" width="194" height="136" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-opacity="0.25" stroke-width="1" />
+  <text x="344" y="203" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="12.2" font-weight="700" fill="#0F172A">sherpa-onnx 听写</text>
+  <circle cx="346" cy="230" r="2.2" fill="#B45309" opacity="0.88" />
+<text x="355" y="234" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">模型：</tspan>SenseVoice / Paraformer</text>
+<circle cx="346" cy="258" r="2.2" fill="#B45309" opacity="0.88" />
+<text x="355" y="262" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">延迟：</tspan>流式增量回传，零 Key</text>
+
+  <line x1="524" y1="250" x2="546" y2="250" stroke="#D97706" stroke-width="1.6" marker-end="url(#arrowAmb)" />
+
+  <rect x="550" y="182" width="222" height="136" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-opacity="0.25" stroke-width="1" />
+  <text x="564" y="203" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="12.2" font-weight="700" fill="#0F172A">llama.cpp 任务级推理</text>
+  <circle cx="566" cy="228" r="2.2" fill="#B45309" opacity="0.88" />
+<text x="575" y="232" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="10.9" fill="#475569"><tspan font-weight="600" fill="#0F172A">语音净写：</tspan>挂载润色 LoRA 去水词</text>
+<circle cx="566" cy="254" r="2.2" fill="#B45309" opacity="0.88" />
+<text x="575" y="258" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="10.9" fill="#475569"><tspan font-weight="600" fill="#0F172A">划词问 AI：</tspan>loraScale=0.0 释基座能力</text>
+<circle cx="566" cy="280" r="2.2" fill="#B45309" opacity="0.88" />
+<text x="575" y="284" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="10.9" fill="#475569"><tspan font-weight="600" fill="#0F172A">结构锁：</tspan>GBNF 语法采样防畸变</text>
+
+  <!-- Direct local return from Offline Track down to Delivery Bar (NEVER crosses boundary!) -->
+  <path d="M 426 334 L 426 350 L 306 350 L 306 582 L 312 582" fill="none" stroke="#D97706" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrowAmb)" />
+
+  <!-- Middle Track: BYOK Sanitization Gate -->
+  <rect x="316" y="362" width="470" height="148" rx="12" fill="#F8FAFC" stroke="#0284C7" stroke-opacity="0.38" stroke-width="1.2" />
+  <rect x="316" y="362" width="470" height="32" rx="12" fill="#F0F9FF" opacity="0.85" />
+  <rect x="316" y="380" width="470" height="14" fill="#F0F9FF" opacity="0.85" />
+  <circle cx="333" cy="378" r="3.5" fill="#0284C7" />
+  <text x="344" y="378" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.3" font-weight="700" fill="#0369A1">BYOK 脱敏闸门（上云前必经占位脱敏 · 凭证不出 Keystore）</text>
+
+  <rect x="330" y="406" width="222" height="90" rx="10" fill="#FFFFFF" stroke="#0284C7" stroke-opacity="0.26" stroke-width="1" />
+  <text x="344" y="426" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="12" font-weight="700" fill="#0F172A">LocalPiiRedactor 脱敏</text>
+  <circle cx="346" cy="448" r="2.2" fill="#0284C7" opacity="0.88" />
+<text x="355" y="452" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="10.8" fill="#475569"><tspan font-weight="600" fill="#0F172A">校验：</tspan>身份证 GB11643 / 银行卡 Luhn</text>
+<circle cx="346" cy="471" r="2.2" fill="#0284C7" opacity="0.88" />
+<text x="355" y="475" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="10.8" fill="#475569"><tspan font-weight="600" fill="#0F172A">替换：</tspan>手机号 / 密钥 -&gt; [手机号_1]</text>
+
+  <rect x="564" y="406" width="208" height="90" rx="10" fill="#FFFFFF" stroke="#0284C7" stroke-opacity="0.26" stroke-width="1" />
+  <text x="578" y="426" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="12" font-weight="700" fill="#0F172A">SecretVault 凭证库</text>
+  <circle cx="580" cy="448" r="2.2" fill="#0284C7" opacity="0.88" />
+<text x="589" y="452" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="10.8" fill="#475569"><tspan font-weight="600" fill="#0F172A">加密：</tspan>Android Keystore AES-GCM</text>
+<circle cx="580" cy="471" r="2.2" fill="#0284C7" opacity="0.88" />
+<text x="589" y="475" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="10.8" fill="#475569"><tspan font-weight="600" fill="#0F172A">直连：</tspan>WSS/HTTPS 直达用户端点</text>
+
+  <!-- Bottom Track: Local Restore & Safe Delivery -->
+  <rect x="316" y="534" width="470" height="96" rx="12" fill="#ECFDF5" stroke="#059669" stroke-opacity="0.45" stroke-width="1.2" />
+  <circle cx="334" cy="555" r="4" fill="#047857" />
+  <text x="346" y="555" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="12.6" font-weight="700" fill="#065F46">本地无损回填与安全交付</text>
+  <circle cx="336" cy="579" r="2.2" fill="#047857" opacity="0.88" />
+<text x="345" y="583" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">脱敏回填：</tspan>将模型结果中的 [手机号_1] 在本地还原为真实文本</text>
+<circle cx="336" cy="603" r="2.2" fill="#047857" opacity="0.88" />
+<text x="345" y="607" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.0" fill="#475569"><tspan font-weight="600" fill="#0F172A">安全上屏：</tspan>StreamingComposer 流式原地替换（可撤回）或键盘内安全解答卡</text>
+
+  <!-- ==================== VERTICAL PRIVACY BOUNDARY WALL ==================== -->
+  <line x1="836" y1="106" x2="836" y2="642" stroke="#0284C7" stroke-opacity="0.55" stroke-width="1.8" stroke-dasharray="6 5" />
+  <rect x="805" y="218" width="62" height="32" rx="7" fill="#FFFFFF" stroke="#0284C7" stroke-opacity="0.65" stroke-width="1.1" />
+  <text x="836" y="234" text-anchor="middle" dominant-baseline="central" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#0369A1">本地边界</text>
+
+  <!-- Controlled Cross-Boundary Arrows: Outbound (Masked) & Inbound (Return) -->
+  <line x1="786" y1="436" x2="868" y2="436" stroke="#0284C7" stroke-width="1.8" marker-end="url(#arrowSky)" />
+  <rect x="794" y="408" width="84" height="20" rx="6" fill="#F0F9FF" stroke="#0284C7" stroke-opacity="0.5" stroke-width="1" /><text x="836.0" y="418.5" text-anchor="middle" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="9.5" font-weight="600" fill="#0369A1">仅发脱敏占位</text>
+
+  <path d="M 872 582 L 790 582" fill="none" stroke="#059669" stroke-width="1.8" marker-end="url(#arrowEm)" />
+  <rect x="802" y="554" width="68" height="20" rx="6" fill="#ECFDF5" stroke="#059669" stroke-opacity="0.5" stroke-width="1" /><text x="836.0" y="564.5" text-anchor="middle" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="9.5" font-weight="600" fill="#065F46">结果回填</text>
+
+  <!-- ==================== RIGHT: USER-OWNED EXTERNAL ENDPOINTS ==================== -->
+  <rect x="872" y="102" width="292" height="544" rx="16" fill="#F3F4F6" stroke="#0284C7" stroke-opacity="0.32" stroke-width="1.2" />
+  <text x="890" y="124" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="10.2" font-weight="700" letter-spacing="0.4" fill="#0369A1">USER-OWNED ENDPOINTS · 零中心服务器</text>
+
+  <rect x="888" y="142" width="260" height="226" rx="12" fill="#FFFFFF" stroke="#0284C7" stroke-opacity="0.32" stroke-width="1" />
+  <circle cx="904" cy="164" r="4" fill="#0284C7" />
+  <text x="916" y="164" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="13" font-weight="700" fill="#0F172A">BYOK 云端直连端点</text>
+  <circle cx="904" cy="194" r="2.2" fill="#0284C7" opacity="0.88" />
+<text x="913" y="198" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.1" fill="#475569"><tspan font-weight="600" fill="#0F172A">流式通道：</tspan>Gemini Live / 豆包 / 百炼</text>
+<circle cx="904" cy="222" r="2.2" fill="#0284C7" opacity="0.88" />
+<text x="913" y="226" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.1" fill="#475569"><tspan font-weight="600" fill="#0F172A">识别创作：</tspan>DeepSeek / Groq / OpenAI</text>
+<circle cx="904" cy="250" r="2.2" fill="#0284C7" opacity="0.88" />
+<text x="913" y="254" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.1" fill="#475569"><tspan font-weight="600" fill="#0F172A">测速优选：</tspan>1-Token 真实延迟自动排序</text>
+<circle cx="904" cy="278" r="2.2" fill="#0284C7" opacity="0.88" />
+<text x="913" y="282" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.1" fill="#475569"><tspan font-weight="600" fill="#0F172A">收发内容：</tspan>仅见脱敏占位符，无中心代理</text>
+  <rect x="902" y="326" width="232" height="26" rx="6" fill="#F0F9FF" stroke="#0284C7" stroke-opacity="0.35" stroke-width="1" /><text x="1018.0" y="339.5" text-anchor="middle" dominant-baseline="central" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="10" font-weight="600" fill="#0369A1">HTTPS / WSS · Zero Vendor Proxy</text>
+
+  <rect x="888" y="388" width="260" height="164" rx="12" fill="#FFFFFF" stroke="#0F172A" stroke-opacity="0.16" stroke-width="1" />
+  <circle cx="904" cy="410" r="4" fill="#475569" />
+  <text x="916" y="410" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="13" font-weight="700" fill="#0F172A">自建内网服务（可选）</text>
+  <circle cx="904" cy="438" r="2.2" fill="#475569" opacity="0.88" />
+<text x="913" y="442" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.1" fill="#475569"><tspan font-weight="600" fill="#0F172A">内网语音：</tspan>whisper.cpp Server</text>
+<circle cx="904" cy="466" r="2.2" fill="#475569" opacity="0.88" />
+<text x="913" y="470" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.1" fill="#475569"><tspan font-weight="600" fill="#0F172A">内网推理：</tspan>Ollama 本地 GPU 模型</text>
+<circle cx="904" cy="494" r="2.2" fill="#475569" opacity="0.88" />
+<text x="913" y="498" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.1" fill="#475569"><tspan font-weight="600" fill="#0F172A">费用与边界：</tspan>¥0 费用 · 数据不出内网</text>
+
+  <!-- Zero-Telemetry Guarantee Card -->
+  <rect x="888" y="568" width="260" height="62" rx="11" fill="#ECFDF5" stroke="#059669" stroke-opacity="0.40" stroke-width="1" />
+  <text x="1018" y="590" text-anchor="middle" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="11.6" font-weight="700" fill="#065F46">无中心服务器 · 无广告 · 无埋点 SDK</text>
+  <text x="1018" y="610" text-anchor="middle" dominant-baseline="central" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Inter', system-ui, sans-serif" font-size="10.2" fill="#475569">仅在用户显式配置 BYOK 时建立直连</text>
+
+  <text x="36" y="668" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="10" fill="#5B6779">github.com/dengxuezhao/TypeFree  ·  Hybrid AI &amp; Zero-Trust Privacy Architecture</text>
+  <text x="1164" y="668" text-anchor="end" font-family="'SF Mono', 'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace" font-size="10" fill="#5B6779">LocalPiiRedactor · SecretVault · OfflineRoutePlanner</text>
+</svg>

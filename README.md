@@ -116,25 +116,37 @@
 
 ---
 
-## ✨ 双引擎能力全景
+## ✨ 生态与系统架构全景
 
-```text
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                               TypeFree v4.0.6                                │
-├──────────────────────────────────────┬───────────────────────────────────────┤
-│  ⌨️ 离线智能英文 + librime 1.17.0     │   🎙️ 端侧离线 + BYOK AI 语音与创作台  │
-│  • 智能英文：滑行输入/纠错/下一词预测 │  • 端侧离线：sherpa-onnx + llama.cpp  │
-│  • 中文内置：全拼 / 九键T9 / 6种双拼  │  • 云端直连：Gemini/豆包/百炼/DeepSeek│
-│  • 开源方案：键道6/五笔/虎码/逸码兼容│  • 流式边说边写 + 长按空格说话        │
-│  • 自愈导入：拼音词表/.zip方案/AI转码 │  • 全局悬浮语音胶囊（免切键盘语音输入）│
-│  • 工具面板一步切方案 + 简繁转换开关  │  • 🔍 划词/顶栏问AI（键盘内安全卡片）  │
-│  • 实测自适应折叠顶栏 + 827表情面板   │  • ✍️ 零读屏纯净帮写 + 🪄 选中改写     │
-│  • L1+L2 自造词 + 变长顶功 + o* 指令  │  • 🌐 实时快译/弧形语种轮盘直译        │
-├──────────────────────────────────────┴───────────────────────────────────────┤
-│   ⚡ 效率与隐私底座：三语UI · Android 11+ 密码填充 · 200条剪贴板 · 表达洞察   │
-│      独立 :local_ai 进程 · LocalPiiRedactor 脱敏 · 无痕模式 · 完整无损备份    │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
+### 1. 四端 Open-Core 生态与零服务器互联
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/arch-ecosystem-concept-zh-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/arch-ecosystem-concept-zh-light.svg" />
+    <img src="docs/diagrams/arch-ecosystem-concept-zh-light.svg" alt="TypeFree 四端 Open-Core 生态与零服务器互联全景" width="100%" />
+  </picture>
+</p>
+
+### 2. Android 双引擎与 `:local_ai` 进程隔离架构
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/arch-android-engine-zh-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/arch-android-engine-zh-light.svg" />
+    <img src="docs/diagrams/arch-android-engine-zh-light.svg" alt="TypeFree Android 双引擎与进程隔离架构" width="100%" />
+  </picture>
+</p>
+
+### 3. 混合 AI 路由与零信任隐私边界
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/arch-hybrid-ai-privacy-zh-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/arch-hybrid-ai-privacy-zh-light.svg" />
+    <img src="docs/diagrams/arch-hybrid-ai-privacy-zh-light.svg" alt="TypeFree 混合 AI 路由与零信任隐私边界" width="100%" />
+  </picture>
+</p>
 
 > 每一项功能的详细操作步骤、26 键默认上滑/长按速查表与 `o*` 指令大全，请查阅 👉 **[《TypeFree 详细功能使用手册》](docs/features-guide.md)**。
 

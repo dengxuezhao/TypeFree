@@ -107,25 +107,37 @@ Most mobile keyboards force an unnecessary trade-off between **fast, private typ
 
 ---
 
-## ✨ Architecture Overview
+## ✨ Ecosystem & System Architecture
 
-```text
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                               TypeFree v4.0.6                                │
-├──────────────────────────────────────┬───────────────────────────────────────┤
-│  ⌨️ Smart English + librime 1.17.0    │   🎙️ Offline + BYOK AI Voice Studio    │
-│  • Smart EN: swipe/autocorrect/bigram│  • On-device: sherpa-onnx + llama.cpp │
-│  • Built-in ZH: Pinyin/T9/6 Shuangpin│  • Cloud BYOK: Gemini/OpenAI/DeepSeek │
-│  • Open Schemas: XKJD6/Wubi/Tiger/Yi │  • Streaming dictation + Hold-Space   │
-│  • Self-Heal .zip + Shared Pinyin    │  • Global Floating Voice Bubble       │
-│  • 1-Tap Tool Switcher + Simp/Trad   │  • 🔍 Selected-Text Ask AI Card       │
-│  • Adaptive TopBar + 827-Emoji Panel │  • ✍️ Zero-Screen-Read Help Me Write  │
-│  • L1+L2 Learning + Push-Topup + o*  │  • 🪄 Speak-to-Edit + 🌐 Live Translate│
-├──────────────────────────────────────┴───────────────────────────────────────┤
-│   ⚡ Core Foundation: Trilingual UI · Inline Autofill · 200-Item Clipboard    │
-│      Isolated :local_ai · LocalPiiRedactor · Incognito · Lossless v2 Backup   │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
+### 1. Open-Core Cross-Platform & Zero-Server Ecosystem
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/arch-ecosystem-concept-en-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/arch-ecosystem-concept-en-light.svg" />
+    <img src="docs/diagrams/arch-ecosystem-concept-en-light.svg" alt="TypeFree Open-Core Cross-Platform and Zero-Server Ecosystem" width="100%" />
+  </picture>
+</p>
+
+### 2. Android Dual-Engine & `:local_ai` Process Isolation
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/arch-android-engine-en-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/arch-android-engine-en-light.svg" />
+    <img src="docs/diagrams/arch-android-engine-en-light.svg" alt="TypeFree Android Dual-Engine and Process Isolation Architecture" width="100%" />
+  </picture>
+</p>
+
+### 3. Hybrid AI Routing & Zero-Trust Privacy Boundary
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/arch-hybrid-ai-privacy-en-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/arch-hybrid-ai-privacy-en-light.svg" />
+    <img src="docs/diagrams/arch-hybrid-ai-privacy-en-light.svg" alt="TypeFree Hybrid AI Routing and Zero-Trust Privacy Boundary" width="100%" />
+  </picture>
+</p>
 
 > For complete walkthroughs, the 26-key swipe-up/long-press lookup table, and `o*` commands, see the **[TypeFree Complete Feature Guide](docs/features-guide_EN.md)**.
 
