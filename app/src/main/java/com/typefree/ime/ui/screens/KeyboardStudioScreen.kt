@@ -410,6 +410,12 @@ fun KeyboardStudioScreen(
         val coerced = initialSubTab.coerceIn(AppDestinations.SUBTAB_KB_SCHEME, AppDestinations.SUBTAB_KB_DICT)
         if (activeSubTab != coerced) activeSubTab = coerced
     }
+    LaunchedEffect(Unit) {
+        rimeDataManager.syncDeploymentStateIfOperational()
+        if (!rimeDataManager.isReady) {
+            TypeFreeApp.instance.ensureRimeDeployed()
+        }
+    }
 
     fun selectSubTab(idx: Int) {
         val coerced = idx.coerceIn(AppDestinations.SUBTAB_KB_SCHEME, AppDestinations.SUBTAB_KB_DICT)
@@ -425,20 +431,26 @@ fun KeyboardStudioScreen(
         activeCustomSchemaId,
         appLang,
         settings.lastQwertyIsChinese,
-        settings.flypyEnabled
+        settings.flypyEnabled,
+        activeSubTab
     ) {
+        val activeChineseLabel = when (settings.inputScheme) {
+            InputScheme.RIME_CUSTOM -> formatCustomSchemaBadgeLabel(
+                schemaId = activeCustomSchemaId,
+                rawName = customSchemaName?.takeIf { it.isNotBlank() }
+                    ?: activeProfile.displayName.takeIf { it.isNotBlank() },
+                lang = appLang
+            )
+            else -> AppStrings.inputSchemeLabel(settings.inputScheme, appLang, settings.doublePinyinLayout)
+        }
         if (!settings.lastQwertyIsChinese || !settings.flypyEnabled) {
-            AppStrings.pick(appLang, "英文键盘", "English QWERTY", "英文鍵盤")
-        } else {
-            when (settings.inputScheme) {
-                InputScheme.RIME_CUSTOM -> formatCustomSchemaBadgeLabel(
-                    schemaId = activeCustomSchemaId,
-                    rawName = customSchemaName?.takeIf { it.isNotBlank() }
-                        ?: activeProfile.displayName.takeIf { it.isNotBlank() },
-                    lang = appLang
-                )
-                else -> AppStrings.inputSchemeLabel(settings.inputScheme, appLang, settings.doublePinyinLayout)
+            if (activeSubTab == AppDestinations.SUBTAB_KB_DICT) {
+                "$activeChineseLabel · ${AppStrings.pick(appLang, "英文态", "EN", "英文態")}"
+            } else {
+                AppStrings.pick(appLang, "英文键盘", "English QWERTY", "英文鍵盤")
             }
+        } else {
+            activeChineseLabel
         }
     }
 
@@ -2326,18 +2338,24 @@ private fun KeyboardDictionaryPane(
 
     val schemaIdForCount = activeProfile.schemaId.ifBlank { "flypy" }
     var customUserPhraseCount by remember { mutableIntStateOf(0) }
-    LaunchedEffect(schemaIdForCount, rimeDeployState, metadataVersion) {
-        customUserPhraseCount = withContext(Dispatchers.IO) {
-            runCatching {
-                val editor = rimeDataManager.getUserPhraseEditor(schemaIdForCount)
-                editor.listPhrases(isTopPinned = true).size + editor.listPhrases(isTopPinned = false).size
-            }.getOrDefault(0)
+    LaunchedEffect(isolationKind, schemaIdForCount, rimeDeployState, metadataVersion) {
+        customUserPhraseCount = if (isolationKind == SchemeIsolationKind.PINYIN_OR_DOUBLE_PINYIN) {
+            0
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val editor = rimeDataManager.getUserPhraseEditor(schemaIdForCount)
+                    editor.listPhrases(isTopPinned = true).size + editor.listPhrases(isTopPinned = false).size
+                }.getOrDefault(0)
+            }
         }
     }
 
-    val customDictCount = allSnapshot.totalDictCount + customUserPhraseCount
     val personalPredictionCount = allSnapshot.personalBigramCount + allSnapshot.personalTrigramCount
     val isCustomActive = remember(flypyDict) { FlypyDictionary.isCustomDictionaryActive(context) }
+    val xiaoheSchemaInstalled = remember(rimeDeployState, metadataVersion) {
+        rimeDataManager.hasXiaoheSchemaInstalled()
+    }
     val isDeployingRime = rimeDeployState is RimeDeploymentState.Deploying
     val readyRimeState = rimeDeployState as? RimeDeploymentState.Ready
     val hasFullIce = readyRimeState?.hasFullRimeIce ?: rimeDataManager.hasFullRimeIceDictionary()
@@ -2349,6 +2367,15 @@ private fun KeyboardDictionaryPane(
     var showRestoreConfirmDialog by remember { mutableStateOf(false) }
     var mountedPinyinDicts by remember { mutableStateOf<List<RimeDataManager.PinyinUserDictDescriptor>>(emptyList()) }
     var pinyinDictPreviewSpec by remember { mutableStateOf<CustomDictPreviewSpec?>(null) }
+
+    val mountedPinyinEntryCount = remember(mountedPinyinDicts) {
+        mountedPinyinDicts.sumOf { it.entryCount }
+    }
+    val customDictCount = allSnapshot.totalDictCount + if (isolationKind == SchemeIsolationKind.PINYIN_OR_DOUBLE_PINYIN) {
+        mountedPinyinEntryCount
+    } else {
+        customUserPhraseCount
+    }
 
     fun refreshMountedPinyinDicts() {
         scope.launch {
@@ -2377,7 +2404,12 @@ private fun KeyboardDictionaryPane(
 
                     val (stem, deployed) = withContext(Dispatchers.IO) {
                         context.contentResolver.openInputStream(uri)?.use { stream ->
-                            rimeDataManager.importPinyinUserDict(fileName, stream, settings.inputScheme)
+                            rimeDataManager.importPinyinUserDict(
+                                fileName,
+                                stream,
+                                settings.inputScheme,
+                                settings.doublePinyinLayout
+                            )
                         } ?: throw IllegalArgumentException(
                             AppStrings.pick(appLang, "无法读取所选词库文件", "Cannot read selected file", "無法讀取所選詞庫檔案")
                         )
@@ -2606,11 +2638,19 @@ private fun KeyboardDictionaryPane(
                             color = TypeFreeEmerald.copy(alpha = 0.14f)
                         ) {
                             val badgeLabel = if (isolationKind == SchemeIsolationKind.XIAOHE_YINXING) {
-                                tr(
-                                    "小鹤音形 (${flypyDict.codeCount} 编码)",
-                                    "Flypy (${flypyDict.codeCount} codes)",
-                                    "小鶴音形 (${flypyDict.codeCount} 編碼)"
-                                )
+                                if (xiaoheSchemaInstalled) {
+                                    tr(
+                                        "小鹤音形 (Rime 方案)",
+                                        "Flypy (Rime Schema)",
+                                        "小鶴音形 (Rime 方案)"
+                                    )
+                                } else {
+                                    tr(
+                                        "小鹤音形 (${flypyDict.codeCount} 编码)",
+                                        "Flypy (${flypyDict.codeCount} codes)",
+                                        "小鶴音形 (${flypyDict.codeCount} 編碼)"
+                                    )
+                                }
                             } else {
                                 val localizedName = formatCustomSchemaChipLabel(
                                     schemaId = activeProfile.schemaId,
@@ -2932,7 +2972,11 @@ private fun KeyboardDictionaryPane(
                                             rimeDataManager.previewPinyinUserDict(dictDesc.stem, query, limit)
                                         },
                                         onDelete = {
-                                            rimeDataManager.removePinyinUserDict(dictDesc.stem, settings.inputScheme)
+                                            rimeDataManager.removePinyinUserDict(
+                                                dictDesc.stem,
+                                                settings.inputScheme,
+                                                settings.doublePinyinLayout
+                                            )
                                             refreshMountedPinyinDicts()
                                             Toast.makeText(
                                                 context,
@@ -3021,7 +3065,11 @@ private fun KeyboardDictionaryPane(
                                                 onClick = {
                                                     scope.launch {
                                                         runCatching {
-                                                            rimeDataManager.removePinyinUserDict(dictDesc.stem, settings.inputScheme)
+                                                            rimeDataManager.removePinyinUserDict(
+                                                                dictDesc.stem,
+                                                                settings.inputScheme,
+                                                                settings.doublePinyinLayout
+                                                            )
                                                         }.onSuccess {
                                                             refreshMountedPinyinDicts()
                                                             Toast.makeText(
@@ -3116,7 +3164,12 @@ private fun KeyboardDictionaryPane(
                         OutlinedButton(
                             onClick = {
                                 scope.launch {
-                                    runCatching { rimeDataManager.restoreDefaultRimeData(settings.inputScheme) }
+                                    runCatching {
+                                        rimeDataManager.restoreDefaultRimeData(
+                                            settings.inputScheme,
+                                            settings.doublePinyinLayout
+                                        )
+                                    }
                                         .onSuccess {
                                             refreshMountedPinyinDicts()
                                             Toast.makeText(

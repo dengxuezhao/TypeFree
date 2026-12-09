@@ -58,6 +58,29 @@ data class InputTargetFingerprint(
         }
         return true
     }
+
+    /**
+     * Relaxed identity match for post-insert Undo:
+     * When the 1st text enters an empty chat box (QQ/WeChat/Feishu), the app often swaps a narrow
+     * `+` icon for a wide `发送` button (shrinking `boundsRight` by 80–200px) or grows the box
+     * vertically. If `packageName` + `windowId` + `viewIdResourceName` match (or `boundsLeft` stays
+     * anchored when no resource ID exists), allow Undo to proceed into strict text verification.
+     */
+    fun matchesForUndo(other: InputTargetFingerprint?): Boolean {
+        if (other == null || !isValid() || !other.isValid()) return false
+        if (packageName != other.packageName) return false
+        if (windowId >= 0 && other.windowId >= 0 && windowId != other.windowId) return false
+        if (viewIdResourceName.isNotBlank() && other.viewIdResourceName.isNotBlank()) {
+            return viewIdResourceName == other.viewIdResourceName
+        }
+        val selfHasBounds = boundsRight > boundsLeft && boundsBottom > boundsTop
+        val otherHasBounds = other.boundsRight > other.boundsLeft && other.boundsBottom > other.boundsTop
+        if (selfHasBounds && otherHasBounds) {
+            if (abs(boundsLeft - other.boundsLeft) > 120) return false
+            if (abs(boundsBottom - other.boundsBottom) > 360) return false
+        }
+        return true
+    }
 }
 
 data class FocusedInputSnapshot(
@@ -68,7 +91,8 @@ data class FocusedInputSnapshot(
     val packageName: String = "",
     val inputType: Int = 0,
     val selectedText: String = "",
-    val surroundingBeforeCursor: String = ""
+    val surroundingBeforeCursor: String = "",
+    val imeTopPx: Int = 0
 ) {
     val hasBubbleTarget: Boolean
         get() = hasEditableFocus || targetKind == BubbleTargetKind.INFERRED
@@ -87,6 +111,9 @@ object TypeFreeBubbleController {
 
     private val _forcePreviewVisible = MutableStateFlow(false)
     val forcePreviewVisible: StateFlow<Boolean> = _forcePreviewVisible.asStateFlow()
+
+    private val _temporarilyHidden = MutableStateFlow(false)
+    val temporarilyHidden: StateFlow<Boolean> = _temporarilyHidden.asStateFlow()
 
     private val _isHostAppInForeground = MutableStateFlow(false)
     val isHostAppInForeground: StateFlow<Boolean> = _isHostAppInForeground.asStateFlow()
@@ -117,6 +144,16 @@ object TypeFreeBubbleController {
 
     fun setForcePreviewVisible(visible: Boolean) {
         _forcePreviewVisible.value = visible
+        if (visible) {
+            _temporarilyHidden.value = false
+        }
+    }
+
+    fun setTemporarilyHidden(hidden: Boolean) {
+        _temporarilyHidden.value = hidden
+        if (hidden) {
+            _forcePreviewVisible.value = false
+        }
     }
 
     fun hasRecordAudioPermission(context: Context): Boolean {
@@ -184,6 +221,7 @@ object TypeFreeBubbleController {
             } catch (_: Exception) {
             }
         } else {
+            _temporarilyHidden.value = false
             try {
                 appContext.stopService(intent)
             } catch (_: Exception) {

@@ -20,15 +20,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.typefree.ime.ime.clipboard.ClipboardSmartExtractor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.typefree.ime.data.AppSettings
 import com.typefree.ime.data.ClipboardEntry
 import com.typefree.ime.data.DefaultPresets
@@ -148,9 +156,16 @@ fun KeyboardScreen(
     val metrics = LocalKeyboardMetrics.current
     val resolvedSubPanel = uiState.resolvedVoiceSubPanel
     val isInSubPanel = uiState.tabMode == KeyboardTabMode.VOICE && resolvedSubPanel != VoiceSubPanel.NONE
-    val isActiveQwertyGrid = !uiState.isClipboardOpen && !uiState.isExpressionPanelOpen &&
-        !uiState.isToolPanelOpen && !isInSubPanel && !uiState.isArcTranslateActive &&
-        uiState.tabMode == KeyboardTabMode.QWERTY
+    val baseIsActiveQwertyGrid = !uiState.isExpressionPanelOpen && !uiState.isToolPanelOpen && !isInSubPanel && !uiState.isArcTranslateActive && uiState.tabMode == KeyboardTabMode.QWERTY
+    val isActiveQwertyGrid = !uiState.isClipboardOpen && baseIsActiveQwertyGrid
+    var hasMountedClipboardPanel by remember { mutableStateOf(false) }
+    if (uiState.isClipboardOpen && !hasMountedClipboardPanel) hasMountedClipboardPanel = true
+    val appLang = LocalAppLanguage.current
+    LaunchedEffect(clipboardItems, appLang) {
+        if (clipboardItems.isNotEmpty() && ClipboardSmartExtractor.peekCachedSmartCount(clipboardItems, appLang) == null) {
+            withContext(Dispatchers.Default) { ClipboardSmartExtractor.countSmartItems(clipboardItems, appLang) }
+        }
+    }
     val fiveKeyBottomRowActive = settings.codetableFiveKeyBottomRow && (
         uiState.activeInputScheme == InputScheme.FLYPY_TABLE ||
             uiState.activeInputScheme == InputScheme.RIME_CUSTOM ||
@@ -212,32 +227,14 @@ fun KeyboardScreen(
                 .background(topDividerColor)
         )
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .then(if (isActiveQwertyGrid) Modifier.padding(top = 5.dp) else Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
-        ) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(if (uiState.isArcTranslateActive) 0f else 1f),
-                verticalArrangement = Arrangement.spacedBy(if (isActiveQwertyGrid) 2.dp else 4.dp)
+                modifier = Modifier.fillMaxSize().zIndex(if (uiState.isClipboardOpen) 0f else 2f)
+                    .graphicsLayer { alpha = if (uiState.isArcTranslateActive || uiState.isClipboardOpen) 0f else 1f }
+                    .then(if (baseIsActiveQwertyGrid) Modifier.padding(top = 5.dp) else Modifier.padding(horizontal = 12.dp, vertical = 5.dp)),
+                verticalArrangement = Arrangement.spacedBy(if (baseIsActiveQwertyGrid) 2.dp else 4.dp)
             ) {
                 when {
-                    uiState.isClipboardOpen -> ClipboardKeyboardPanel(
-                        items = clipboardItems, clipboardEnabled = settings.clipboardEnabled,
-                        selectedEditorText = uiState.rawSelectedText, onPasteText = onPasteClipboardText,
-                        onTogglePin = onTogglePinClipboardItem, onDeleteItem = onDeleteClipboardItem,
-                        onClearUnpinned = onClearUnpinnedClipboard, onSaveSelectionToClipboard = onSaveSelectionToClipboard,
-                        onEnableClipboard = onEnableClipboard, onOpenClipboardSettings = onOpenClipboardSettings,
-                        onClose = onCloseClipboard, onHideKeyboard = onHideKeyboard,
-                        onInsertSpace = onInsertSpace, onBackspace = onBackspace,
-                        hidePinnedInAll = settings.clipboardHidePinnedInAll,
-                        bottomSymbols = settings.resolvedClipboardBottomSymbols(),
-                        commonPhrases = settings.snippets,
-                        onAction = onAction
-                    )
                     uiState.isExpressionPanelOpen -> ExpressionSymbolPanelHost(uiState, settings, onAction)
                     uiState.tabMode == KeyboardTabMode.VOICE && resolvedSubPanel == VoiceSubPanel.ASK_AI_CARD ->
                         AskAiCardPanel(uiState = uiState, onAction = onAction)
@@ -294,7 +291,7 @@ fun KeyboardScreen(
                     }
 
                     else -> {
-                        val headerSidePadModifier = if (isActiveQwertyGrid) Modifier.padding(horizontal = 12.dp) else Modifier
+                        val headerSidePadModifier = if (baseIsActiveQwertyGrid) Modifier.padding(horizontal = 12.dp) else Modifier
 
                         // Fixed Top Bar Slot
                         Box(modifier = Modifier.fillMaxWidth().then(headerSidePadModifier)) {
@@ -376,7 +373,7 @@ fun KeyboardScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
-                                .then(if (isActiveQwertyGrid) Modifier.padding(horizontal = 3.dp) else Modifier)
+                                .then(if (baseIsActiveQwertyGrid) Modifier.padding(horizontal = 3.dp) else Modifier)
                         ) {
                             when {
                                 uiState.isToolPanelOpen -> {
@@ -556,7 +553,7 @@ fun KeyboardScreen(
                             }
 
                             // In-frame Top Overlay for Style Selector Strip & Error Context Banner
-                            val overlaySidePad = if (isActiveQwertyGrid) Modifier.padding(horizontal = 9.dp) else Modifier
+                            val overlaySidePad = if (baseIsActiveQwertyGrid) Modifier.padding(horizontal = 9.dp) else Modifier
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -570,21 +567,10 @@ fun KeyboardScreen(
                                     enter = fadeIn(tween(130)) + expandVertically(tween(150)),
                                     exit = fadeOut(tween(110)) + shrinkVertically(tween(130))
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(palette.keyboardCanvas.copy(alpha = 0.96f))
-                                            .border(1.dp, palette.keyBorder, RoundedCornerShape(14.dp))
-                                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                                    ) {
+                                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.keyboardCanvas.copy(alpha = 0.96f)).border(1.dp, palette.keyBorder, RoundedCornerShape(14.dp)).padding(horizontal = 6.dp, vertical = 4.dp)) {
                                         InlineStyleSelectorStrip(
-                                            settings = settings,
-                                            onSelectAutoStyle = onSelectAutoStyle,
-                                            onSelectManualStyle = onSelectManualStyle,
-                                            onOpenStyleRules = {
-                                                onAction(ImeUiAction.OpenHostApp(AppDestinations.TAB_VOICE_AI, AppDestinations.SUBTAB_VOICE_AI_STYLE))
-                                            }
+                                            settings = settings, onSelectAutoStyle = onSelectAutoStyle, onSelectManualStyle = onSelectManualStyle,
+                                            onOpenStyleRules = { onAction(ImeUiAction.OpenHostApp(AppDestinations.TAB_VOICE_AI, AppDestinations.SUBTAB_VOICE_AI_STYLE)) }
                                         )
                                     }
                                 }
@@ -592,13 +578,9 @@ fun KeyboardScreen(
                                 val errorPhase = uiState.voicePhase as? VoicePhase.Error
                                 if (errorPhase != null && !uiState.isFlypyComposing && !uiState.isToolPanelOpen) {
                                     ErrorContextBanner(
-                                        error = errorPhase,
-                                        onRetry = onRetryLastAudio,
-                                        onOpenApiSetup = {
-                                            onAction(ImeUiAction.OpenHostApp(AppDestinations.TAB_VOICE_AI, AppDestinations.SUBTAB_VOICE_API))
-                                        },
-                                        onOpenPermissionSetup = { onOpenHostApp(AppDestinations.TAB_HOME) },
-                                        onDismiss = onDismissError
+                                        error = errorPhase, onRetry = onRetryLastAudio,
+                                        onOpenApiSetup = { onAction(ImeUiAction.OpenHostApp(AppDestinations.TAB_VOICE_AI, AppDestinations.SUBTAB_VOICE_API)) },
+                                        onOpenPermissionSetup = { onOpenHostApp(AppDestinations.TAB_HOME) }, onDismiss = onDismissError
                                     )
                                 }
                             }
@@ -607,22 +589,39 @@ fun KeyboardScreen(
                 }
             }
 
+            // Warm clipboard overlay + touch barrier (avoids QWERTY/Clipboard Compose tree teardown on toggle)
+            if (hasMountedClipboardPanel && !uiState.isArcTranslateActive) {
+                Box(Modifier.fillMaxSize().zIndex(1f).pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
+                })
+            }
+            if (hasMountedClipboardPanel) {
+                Box(Modifier.fillMaxSize().zIndex(if (uiState.isClipboardOpen) 2f else 0f).graphicsLayer { alpha = if (uiState.isClipboardOpen && !uiState.isArcTranslateActive) 1f else 0f }.padding(horizontal = 12.dp, vertical = 5.dp)) {
+                    ClipboardKeyboardPanel(
+                        items = clipboardItems, clipboardEnabled = settings.clipboardEnabled, isVisible = uiState.isClipboardOpen,
+                        selectedEditorText = if (uiState.isClipboardOpen) uiState.rawSelectedText else "",
+                        onPasteText = onPasteClipboardText, onTogglePin = onTogglePinClipboardItem,
+                        onDeleteItem = onDeleteClipboardItem, onClearUnpinned = onClearUnpinnedClipboard,
+                        onSaveSelectionToClipboard = onSaveSelectionToClipboard, onEnableClipboard = onEnableClipboard,
+                        onOpenClipboardSettings = onOpenClipboardSettings, onClose = onCloseClipboard,
+                        onHideKeyboard = onHideKeyboard, onInsertSpace = onInsertSpace, onBackspace = onBackspace,
+                        hidePinnedInAll = settings.clipboardHidePinnedInAll, bottomSymbols = settings.resolvedClipboardBottomSymbols(), commonPhrases = settings.snippets,
+                        onAction = onAction
+                    )
+                }
+            }
+
             // Full-panel Hold & Swipe-Up Arc Translate Overlay (`Release to translate`)
             if (uiState.isArcTranslateActive) {
-                ArcTranslateFullPanel(
-                    targets = settings.translationTargets.ifEmpty {
-                        DefaultPresets.defaultTranslationTargets()
-                    },
-                    selectedLanguage = uiState.arcSelectedLanguage.ifBlank {
-                        settings.activeTranslateTarget
-                    },
-                    startedFromHandsFree = uiState.arcStartedFromHandsFree,
-                    isCancelHovered = uiState.isArcCancelHovered,
-                    amplitudeProvider = amplitudeProvider,
-                    amplitudes = amplitudes,
-                    onHideKeyboard = onHideKeyboard,
-                    onSwitchKeyboard = onSwitchKeyboard
-                )
+                Box(Modifier.fillMaxSize().zIndex(5f)) {
+                    ArcTranslateFullPanel(
+                        targets = settings.translationTargets.ifEmpty { DefaultPresets.defaultTranslationTargets() },
+                        selectedLanguage = uiState.arcSelectedLanguage.ifBlank { settings.activeTranslateTarget },
+                        startedFromHandsFree = uiState.arcStartedFromHandsFree, isCancelHovered = uiState.isArcCancelHovered,
+                        amplitudeProvider = amplitudeProvider, amplitudes = amplitudes,
+                        onHideKeyboard = onHideKeyboard, onSwitchKeyboard = onSwitchKeyboard
+                    )
+                }
             }
         }
 

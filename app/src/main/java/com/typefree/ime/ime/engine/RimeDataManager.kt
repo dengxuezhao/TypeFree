@@ -207,19 +207,102 @@ class RimeDataManager(
     private fun buildReadyState(
         wordCount: Int,
         deployDurationMs: Long,
-        customSchemaName: String? = readCustomSchemaName()
+        customSchemaName: String? = readCustomSchemaName(),
+        activeSchemaIdOverride: String? = null
     ): RimeDeploymentState.Ready {
         hasOperationalNativeEngine = true
+        val resolvedSchema = activeSchemaIdOverride?.takeIf { it.isNotBlank() }
+            ?: rimeBridge.activeSchemaId
         return RimeDeploymentState.Ready(
             wordCount = wordCount,
             hasFullRimeIce = hasFullRimeIceDictionary(),
-            activeSchemaId = rimeBridge.activeSchemaId,
+            activeSchemaId = resolvedSchema,
             customSchemaName = customSchemaName,
             deployDurationMs = deployDurationMs,
             hasExtRimeIce = hasExtRimeIceDictionary(),
             hasTencentRimeIce = hasTencentRimeIceDictionary(),
             activeGrammarModelId = installedGrammarModelId()
         )
+    }
+
+    /**
+     * Reconciles UI-observed [deploymentState] if the underlying native Rime engine is already
+     * deployed/operational while [_deploymentState] was still sitting at initial [RimeDeploymentState.Idle].
+     */
+    fun syncDeploymentStateIfOperational() {
+        if (_deploymentState.value is RimeDeploymentState.Idle &&
+            (hasOperationalNativeEngine || rimeBridge.isDeployed)
+        ) {
+            _deploymentState.value = buildReadyState(
+                wordCount = rimeBridge.wordCount,
+                deployDurationMs = 1L
+            )
+        }
+    }
+
+    private fun writeTextIfChanged(target: File, content: String): Boolean {
+        val existing = if (target.isFile) {
+            runCatching { target.readText(Charsets.UTF_8) }.getOrNull()
+        } else {
+            null
+        }
+        if (existing == content) return false
+        target.parentFile?.mkdirs()
+        target.writeText(content, Charsets.UTF_8)
+        return true
+    }
+
+    private fun canFastSelectCompiledSchema(schemaId: String): Boolean {
+        if (schemaId.isBlank()) return false
+        val userBuild = File(userDir, "build")
+        val compiledDefault = File(userBuild, "default.yaml")
+        val compiledSchema = File(userBuild, "$schemaId.schema.yaml")
+        if (!compiledDefault.isFile || compiledDefault.length() == 0L) return false
+        if (!compiledSchema.isFile || compiledSchema.length() == 0L) return false
+
+        val compiledDefaultMtime = compiledDefault.lastModified()
+        val sharedDefaultCustom = File(sharedDir, "default.custom.yaml")
+        if (sharedDefaultCustom.isFile && sharedDefaultCustom.lastModified() > compiledDefaultMtime) return false
+        val userDefaultCustom = File(userDir, "default.custom.yaml")
+        if (userDefaultCustom.isFile && userDefaultCustom.lastModified() > compiledDefaultMtime) return false
+
+        val compiledSchemaMtime = compiledSchema.lastModified()
+        val sourceSchema = File(sharedDir, "$schemaId.schema.yaml")
+        if (sourceSchema.isFile && sourceSchema.lastModified() > compiledSchemaMtime) return false
+        val sharedCustom = File(sharedDir, "$schemaId.custom.yaml")
+        if (sharedCustom.isFile && sharedCustom.lastModified() > compiledSchemaMtime) return false
+        val userCustom = File(userDir, "$schemaId.custom.yaml")
+        if (userCustom.isFile && userCustom.lastModified() > compiledSchemaMtime) return false
+
+        val isBuiltinPinyinFamily = schemaId == "rime_ice" || schemaId == "t9" || schemaId in DoublePinyinLayout.ALL_SCHEMA_IDS
+        if (isBuiltinPinyinFamily) {
+            val tableBin = File(userBuild, "rime_ice.table.bin")
+            val prismBin = File(userBuild, "$schemaId.prism.bin")
+            if (!tableBin.isFile || tableBin.length() == 0L) return false
+            if (!prismBin.isFile || prismBin.length() == 0L) return false
+            val tableMtime = tableBin.lastModified()
+            val rootDict = File(sharedDir, "rime_ice.dict.yaml")
+            if (rootDict.isFile && rootDict.lastModified() > tableMtime) return false
+            val cnDicts = File(sharedDir, "cn_dicts")
+            if (cnDicts.isDirectory) {
+                val newerDict = cnDicts.listFiles().orEmpty().any { f ->
+                    f.isFile && f.name.endsWith(".dict.yaml") && f.lastModified() > tableMtime
+                }
+                if (newerDict) return false
+            }
+            return true
+        }
+
+        val sharedBuild = File(sharedDir, "build")
+        val tableBin = File(userBuild, "$schemaId.table.bin").takeIf { it.isFile && it.length() > 0L }
+            ?: File(sharedBuild, "$schemaId.table.bin").takeIf { it.isFile && it.length() > 0L }
+            ?: return false
+        val prismBin = File(userBuild, "$schemaId.prism.bin").takeIf { it.isFile && it.length() > 0L }
+            ?: File(sharedBuild, "$schemaId.prism.bin").takeIf { it.isFile && it.length() > 0L }
+            ?: return false
+        val sourceDict = File(sharedDir, "$schemaId.dict.yaml")
+        if (sourceDict.isFile && sourceDict.lastModified() > tableBin.lastModified()) return false
+        return true
     }
 
     fun hasCustomSchemaImported(): Boolean {
@@ -296,6 +379,12 @@ class RimeDataManager(
                 "switch_scheme_err",
                 "schema=$targetSchemaId native=${rimeBridge.isNativeLoaded}"
             )
+        } else if (_deploymentState.value !is RimeDeploymentState.Ready) {
+            _deploymentState.value = buildReadyState(
+                wordCount = rimeBridge.wordCount,
+                deployDurationMs = 1L,
+                activeSchemaIdOverride = targetSchemaId
+            )
         }
         refreshEnhancedMetadataFromDir(sharedDir, targetSchemaId)
         selected
@@ -351,10 +440,24 @@ class RimeDataManager(
         File(sharedDir, CUSTOM_SCHEMA_META_FILENAME).writeText(displayName, Charsets.UTF_8)
         prepareEnhancedSubDictsBeforeDeploy(cleanId)
         ensureDefaultCustomYaml(sharedDir, primarySchemaId = cleanId)
-        if (!rimeBridge.selectSchema(cleanId)) {
-            ImeDiagnosticLogger.record("RIME", "select_custom_err", "schema=$cleanId")
+        var selectedOk = rimeBridge.selectSchema(cleanId)
+        if (!selectedOk) {
+            rimeBridge.initialize(sharedDir.absolutePath, userDir.absolutePath)
+            rimeBridge.deploy(cleanId)
+            selectedOk = rimeBridge.selectSchema(cleanId)
+            if (!selectedOk) {
+                ImeDiagnosticLogger.record("RIME", "select_custom_err", "schema=$cleanId")
+            }
         }
         refreshEnhancedMetadataFromDir(sharedDir, cleanId)
+        if (selectedOk && _deploymentState.value !is RimeDeploymentState.Ready) {
+            _deploymentState.value = buildReadyState(
+                wordCount = rimeBridge.wordCount,
+                deployDurationMs = 1L,
+                customSchemaName = displayName,
+                activeSchemaIdOverride = cleanId
+            )
+        }
         _metadataVersion.value++
         true
     }
@@ -379,12 +482,11 @@ class RimeDataManager(
             sharedDir.mkdirs()
             userDir.mkdirs()
 
-            extractBuiltInAssetsIfNeeded(forceOverwrite = false)
+            val assetsMutated = extractBuiltInAssetsIfNeeded(forceOverwrite = false)
             ensurePrecompiledXiaoheBinariesPresent()
-            syncRimeIceDictYaml()
-            syncGrammarPatches(installedGrammarModelId())
+            val dictYamlMutated = syncRimeIceDictYaml()
+            val grammarMutated = syncGrammarPatches(installedGrammarModelId())
 
-            _deploymentState.value = RimeDeploymentState.Deploying(0.55f, "正在编译 librime 音节棱镜与词典表…")
             val hasXiaoheBundle = hasXiaoheSchemaInstalled()
             val schemaId = when {
                 initialScheme == InputScheme.FLYPY_TABLE && hasXiaoheBundle -> "flypy"
@@ -394,12 +496,27 @@ class RimeDataManager(
                 hasXiaoheBundle && BuildConfig.IS_XIAOHE_FLAVOR -> "flypy"
                 else -> "rime_ice"
             }
-            if (schemaId !in DoublePinyinLayout.ALL_SCHEMA_IDS && schemaId != "rime_ice" && schemaId != "t9") {
-                prepareEnhancedSubDictsBeforeDeploy(schemaId)
+            val isEnhancedSchema = schemaId !in DoublePinyinLayout.ALL_SCHEMA_IDS && schemaId != "rime_ice" && schemaId != "t9"
+            val enhancedSubDictMutated = if (isEnhancedSchema) {
+                prepareEnhancedSubDictsBeforeDeploy(schemaId, forceInvalidateSchemaCache = false)
+            } else {
+                false
             }
-            ensureDefaultCustomYaml(sharedDir, primarySchemaId = schemaId)
+            val defaultCustomMutated = ensureDefaultCustomYaml(sharedDir, primarySchemaId = schemaId)
+            val anyConfigMutated = assetsMutated || dictYamlMutated || grammarMutated || enhancedSubDictMutated || defaultCustomMutated
+
             rimeBridge.initialize(sharedDir.absolutePath, userDir.absolutePath)
-            val ok = rimeBridge.deploy(schemaId)
+            val ok = if (!anyConfigMutated && canFastSelectCompiledSchema(schemaId) && rimeBridge.isNativeLoaded) {
+                if (rimeBridge.selectSchema(schemaId)) {
+                    true
+                } else {
+                    _deploymentState.value = RimeDeploymentState.Deploying(0.55f, "正在编译 librime 音节棱镜与词典表…")
+                    rimeBridge.deploy(schemaId)
+                }
+            } else {
+                _deploymentState.value = RimeDeploymentState.Deploying(0.55f, "正在编译 librime 音节棱镜与词典表…")
+                rimeBridge.deploy(schemaId)
+            }
             refreshEnhancedMetadataFromDir(sharedDir, schemaId)
             if (!ok && rimeBridge.isNativeLoaded) {
                 throw IllegalStateException("librime 原生部署未完成 ($schemaId)")
@@ -440,7 +557,15 @@ class RimeDataManager(
         ensureDefaultCustomYaml(sharedDir, primarySchemaId = schemaId)
         rimeBridge.initialize(sharedDir.absolutePath, userDir.absolutePath)
         rimeBridge.deploy(schemaId)
-        rimeBridge.selectSchema(schemaId)
+        val selected = rimeBridge.selectSchema(schemaId)
+        if (selected && _deploymentState.value !is RimeDeploymentState.Ready) {
+            _deploymentState.value = buildReadyState(
+                wordCount = rimeBridge.wordCount,
+                deployDurationMs = 1L,
+                activeSchemaIdOverride = schemaId
+            )
+        }
+        selected
     }
 
     suspend fun ensureDefaultDeployed(
@@ -540,14 +665,11 @@ class RimeDataManager(
             rimeBridge.deploy(targetSchema)
 
             val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-            val ready = RimeDeploymentState.Ready(
+            val ready = buildReadyState(
                 wordCount = rimeBridge.wordCount,
-                hasFullRimeIce = hasFullRimeIceDictionary(),
-                activeSchemaId = rimeBridge.activeSchemaId,
-                customSchemaName = metaLabel,
-                deployDurationMs = elapsed
+                deployDurationMs = elapsed,
+                customSchemaName = metaLabel
             )
-            hasOperationalNativeEngine = true
             _deploymentState.value = ready
             ready
         } catch (e: Exception) {
@@ -1126,7 +1248,7 @@ class RimeDataManager(
      * Dynamically writes `rime_ice.dict.yaml` based on which `.dict.yaml` sub-tables under
      * `cn_dicts/` exist in [sharedDir] (`8105`, `base`, plus optional `ext`, `tencent`, `others`).
      */
-    fun syncRimeIceDictYaml() {
+    fun syncRimeIceDictYaml(): Boolean {
         val cnDicts = File(sharedDir, "cn_dicts")
         val tables = ArrayList<String>(5)
         if (File(cnDicts, "8105.dict.yaml").isFile) tables.add("cn_dicts/8105")
@@ -1157,20 +1279,23 @@ class RimeDataManager(
             }
             appendLine("...")
         }
-        File(sharedDir, "rime_ice.dict.yaml").writeText(yaml, Charsets.UTF_8)
+        return writeTextIfChanged(File(sharedDir, "rime_ice.dict.yaml"), yaml)
     }
 
     /**
      * Generates or removes `*.custom.yaml` patches enabling `librime-octagram` grammar scoring
      * on `rime_ice`, `double_pinyin_flypy`, and `t9` depending on whether [activeModelId] is installed.
      */
-    fun syncGrammarPatches(activeModelId: String?) {
+    fun syncGrammarPatches(activeModelId: String?): Boolean {
         val targetSchemas = listOf("rime_ice", "t9") + DoublePinyinLayout.ALL_SCHEMA_IDS
         val cleanId = activeModelId?.trim()?.takeIf { it.isNotEmpty() && File(sharedDir, "$it.gram").isFile }
+        var anyMutated = false
         for (schema in targetSchemas) {
             val customFile = File(sharedDir, "$schema.custom.yaml")
             if (cleanId == null) {
-                if (customFile.exists()) runCatching { customFile.delete() }
+                if (customFile.exists() && runCatching { customFile.delete() }.getOrDefault(false)) {
+                    anyMutated = true
+                }
             } else {
                 val patchYaml = buildString {
                     appendLine("# Auto-managed by TypeFree RimeDataManager (librime-octagram)")
@@ -1187,9 +1312,12 @@ class RimeDataManager(
                     appendLine("  translator/max_homophones: 7")
                     appendLine("  translator/max_homographs: 7")
                 }
-                customFile.writeText(patchYaml, Charsets.UTF_8)
+                if (writeTextIfChanged(customFile, patchYaml)) {
+                    anyMutated = true
+                }
             }
         }
+        return anyMutated
     }
 
     private fun clearSchemaYamlBuildCache() {
@@ -1204,7 +1332,10 @@ class RimeDataManager(
         }
     }
 
-    fun restoreDefaultRimeDataSync(scheme: InputScheme = InputScheme.RIME_PINYIN): RimeDeploymentState {
+    fun restoreDefaultRimeDataSync(
+        scheme: InputScheme = InputScheme.RIME_PINYIN,
+        doublePinyinLayout: DoublePinyinLayout = DoublePinyinLayout.FLYPY
+    ): RimeDeploymentState {
         File(sharedDir, FULL_DICT_MARKER_FILENAME).delete()
         File(sharedDir, CUSTOM_SCHEMA_META_FILENAME).delete()
         File(sharedDir, CUSTOM_SCHEMA_ID_FILENAME).delete()
@@ -1234,14 +1365,17 @@ class RimeDataManager(
         extractBuiltInAssetsIfNeeded(forceOverwrite = true)
         ensurePrecompiledXiaoheBinariesPresent()
         syncRimeIceDictYaml()
-        val res = deployDefaultSync(scheme)
+        val res = deployDefaultSync(scheme, doublePinyinLayout)
         _metadataVersion.value++
         return res
     }
 
-    suspend fun restoreDefaultRimeData(scheme: InputScheme = InputScheme.RIME_PINYIN): RimeDeploymentState {
+    suspend fun restoreDefaultRimeData(
+        scheme: InputScheme = InputScheme.RIME_PINYIN,
+        doublePinyinLayout: DoublePinyinLayout = DoublePinyinLayout.FLYPY
+    ): RimeDeploymentState {
         return withContext(Dispatchers.IO) {
-            restoreDefaultRimeDataSync(scheme)
+            restoreDefaultRimeDataSync(scheme, doublePinyinLayout)
         }
     }
 
@@ -1416,13 +1550,11 @@ class RimeDataManager(
             File(sharedDir, CUSTOM_SCHEMA_META_FILENAME).writeText(result.displayName, Charsets.UTF_8)
             File(sharedDir, CUSTOM_SCHEMA_ID_FILENAME).writeText(result.schemaId, Charsets.UTF_8)
             val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-            hasOperationalNativeEngine = true
-            _deploymentState.value = RimeDeploymentState.Ready(
+            _deploymentState.value = buildReadyState(
                 wordCount = rimeBridge.wordCount,
-                hasFullRimeIce = hasFullRimeIceDictionary(),
-                activeSchemaId = result.schemaId,
+                deployDurationMs = elapsed,
                 customSchemaName = result.displayName,
-                deployDurationMs = elapsed
+                activeSchemaIdOverride = result.schemaId
             )
             _metadataVersion.value++
             result
@@ -1562,7 +1694,8 @@ class RimeDataManager(
     suspend fun importPinyinUserDict(
         sourceFileName: String,
         inputStream: InputStream,
-        currentScheme: InputScheme = InputScheme.RIME_PINYIN
+        currentScheme: InputScheme = InputScheme.RIME_PINYIN,
+        doublePinyinLayout: DoublePinyinLayout = DoublePinyinLayout.FLYPY
     ): Pair<String, RimeDeploymentState> = withContext(Dispatchers.IO) {
         synchronized(deployLock) {
             sharedDir.mkdirs()
@@ -1578,7 +1711,7 @@ class RimeDataManager(
             outFile.writeText(normalizedContent, Charsets.UTF_8)
             syncRimeIceDictYaml()
             invalidateCompiledTableFiles()
-            val deployed = deployDefaultSync(currentScheme)
+            val deployed = deployDefaultSync(currentScheme, doublePinyinLayout)
             _metadataVersion.value++
             stem to deployed
         }
@@ -1586,7 +1719,8 @@ class RimeDataManager(
 
     suspend fun removePinyinUserDict(
         stem: String,
-        currentScheme: InputScheme = InputScheme.RIME_PINYIN
+        currentScheme: InputScheme = InputScheme.RIME_PINYIN,
+        doublePinyinLayout: DoublePinyinLayout = DoublePinyinLayout.FLYPY
     ): RimeDeploymentState = withContext(Dispatchers.IO) {
         synchronized(deployLock) {
             val cleanStem = stem.trim().removePrefix("user_").removeSuffix(".dict.yaml")
@@ -1599,7 +1733,7 @@ class RimeDataManager(
             }
             syncRimeIceDictYaml()
             invalidateCompiledTableFiles()
-            val deployed = deployDefaultSync(currentScheme)
+            val deployed = deployDefaultSync(currentScheme, doublePinyinLayout)
             _metadataVersion.value++
             deployed
         }
@@ -1654,14 +1788,11 @@ class RimeDataManager(
             }
             refreshEnhancedMetadataFromDir(sharedDir, targetId)
             val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-            val ready = RimeDeploymentState.Ready(
+            val ready = buildReadyState(
                 wordCount = rimeBridge.wordCount,
-                hasFullRimeIce = hasFullRimeIceDictionary(),
-                activeSchemaId = rimeBridge.activeSchemaId.ifBlank { targetId },
-                customSchemaName = readCustomSchemaName(),
-                deployDurationMs = elapsed
+                deployDurationMs = elapsed,
+                activeSchemaIdOverride = rimeBridge.activeSchemaId.ifBlank { targetId }
             )
-            hasOperationalNativeEngine = true
             _deploymentState.value = ready
             _metadataVersion.value++
             ready
@@ -1839,20 +1970,36 @@ class RimeDataManager(
         activeReverseLookupMap = merged
     }
 
-    private fun prepareEnhancedSubDictsBeforeDeploy(schemaId: String) {
+    private fun prepareEnhancedSubDictsBeforeDeploy(
+        schemaId: String,
+        forceInvalidateSchemaCache: Boolean = true
+    ): Boolean {
         val cleanId = schemaId.trim()
-        if (cleanId.isEmpty()) return
+        if (cleanId.isEmpty()) return false
+        val sharedCustom = File(sharedDir, "$cleanId.custom.yaml")
+        val userCustom = File(userDir, "$cleanId.custom.yaml")
+        val sharedBefore = if (sharedCustom.isFile) runCatching { sharedCustom.readText(Charsets.UTF_8) }.getOrNull() else null
+        val userBefore = if (userCustom.isFile) runCatching { userCustom.readText(Charsets.UTF_8) }.getOrNull() else null
         runCatching {
             SubDictToggleManager(sharedDir, userDir).syncPreparedFilesForSchema(cleanId)
         }
+        val sharedAfter = if (sharedCustom.isFile) runCatching { sharedCustom.readText(Charsets.UTF_8) }.getOrNull() else null
+        val userAfter = if (userCustom.isFile) runCatching { userCustom.readText(Charsets.UTF_8) }.getOrNull() else null
+        val customChanged = sharedBefore != sharedAfter || userBefore != userAfter
+
         val hasSourceSchema = File(sharedDir, "$cleanId.schema.yaml").isFile ||
             File(userDir, "$cleanId.schema.yaml").isFile
-        val hasCustomPatch = File(sharedDir, "$cleanId.custom.yaml").isFile ||
-            File(userDir, "$cleanId.custom.yaml").isFile
-        if (hasSourceSchema && hasCustomPatch) {
+        val hasCustomPatch = sharedCustom.isFile || userCustom.isFile
+        val userCompiledSchema = File(userDir, "build/$cleanId.schema.yaml")
+        val cacheStale = !userCompiledSchema.isFile ||
+            (sharedCustom.isFile && sharedCustom.lastModified() > userCompiledSchema.lastModified()) ||
+            (userCustom.isFile && userCustom.lastModified() > userCompiledSchema.lastModified())
+        if (hasSourceSchema && hasCustomPatch && (forceInvalidateSchemaCache || customChanged || cacheStale)) {
             runCatching { File(sharedDir, "build/$cleanId.schema.yaml").delete() }
-            runCatching { File(userDir, "build/$cleanId.schema.yaml").delete() }
+            runCatching { userCompiledSchema.delete() }
+            return true
         }
+        return customChanged
     }
 
     private fun isBriefSnapshotCurrentVersion(file: File): Boolean {
@@ -1866,7 +2013,7 @@ class RimeDataManager(
         }.getOrDefault(false)
     }
 
-    private fun ensureDefaultCustomYaml(dir: File, primarySchemaId: String? = null) {
+    private fun ensureDefaultCustomYaml(dir: File, primarySchemaId: String? = null): Boolean {
         val discoveredIds = LinkedHashSet<String>()
         fun collectSchemaIdsFromDir(schemaDir: File) {
             if (!schemaDir.isDirectory) return
@@ -1904,7 +2051,7 @@ class RimeDataManager(
                 orderedIds.add(sid)
             }
         }
-        if (orderedIds.isEmpty()) return
+        if (orderedIds.isEmpty()) return false
 
         val content = buildString {
             appendLine("# Auto-generated by TypeFree RimeDataManager")
@@ -1914,10 +2061,14 @@ class RimeDataManager(
                 appendLine("    - schema: $sid")
             }
         }
-        File(dir, "default.custom.yaml").writeText(content, Charsets.UTF_8)
-        // Clear cached compiled default.yaml so 1-second timestamp granularity never skips schema_list rebuild
-        runCatching { File(dir, "build/default.yaml").delete() }
-        runCatching { File(userDir, "build/default.yaml").delete() }
+        val changed = writeTextIfChanged(File(dir, "default.custom.yaml"), content)
+        if (changed) {
+            // Clear cached compiled default.yaml only when schema_list actually changed
+            // so 1-second timestamp granularity never skips schema_list rebuild.
+            runCatching { File(dir, "build/default.yaml").delete() }
+            runCatching { File(userDir, "build/default.yaml").delete() }
+        }
+        return changed
     }
 
     private fun needsBuiltInAssetRefresh(): Boolean {
@@ -1942,12 +2093,14 @@ class RimeDataManager(
         return false
     }
 
-    private fun extractBuiltInAssetsIfNeeded(forceOverwrite: Boolean) {
+    private fun extractBuiltInAssetsIfNeeded(forceOverwrite: Boolean): Boolean {
         val ctx = appContext
+        var mutated = false
         if (ctx != null) {
             val upgradeRefresh = needsBuiltInAssetRefresh()
             val effectiveForce = forceOverwrite || upgradeRefresh
             if (effectiveForce && !forceOverwrite) {
+                mutated = true
                 invalidateCompiledTableFiles()
             }
             val preserveFullBaseDict = !forceOverwrite && hasFullRimeIceDictionary()
@@ -1967,6 +2120,7 @@ class RimeDataManager(
                             FileOutputStream(target).use { output ->
                                 input.copyTo(output)
                             }
+                            mutated = true
                         }
                     }
                     true
@@ -1979,12 +2133,14 @@ class RimeDataManager(
             if (extractedPrecompiledFlypyTable && !extractedFlypyDictYaml) {
                 // Switching from a plain-text Xiaohe bundle to an official precompiled table.bin bundle:
                 // delete stale flypy.dict.yaml & brief.idx and mirror build/flypy.*.bin into user/build/ so librime reuses the official table.
-                runCatching { File(sharedDir, "flypy.dict.yaml").delete() }
+                if (runCatching { File(sharedDir, "flypy.dict.yaml").delete() }.getOrDefault(false)) {
+                    mutated = true
+                }
                 runCatching { File(sharedDir, "flypy.brief.idx").delete() }
                 syncPrecompiledBinariesToUserBuild(File(sharedDir, "build"))
             }
-            File(sharedDir, BUILTIN_ASSETS_VERSION_FILENAME).writeText(BUILTIN_ASSETS_VERSION, Charsets.UTF_8)
-            return
+            writeTextIfChanged(File(sharedDir, BUILTIN_ASSETS_VERSION_FILENAME), BUILTIN_ASSETS_VERSION)
+            return mutated
         }
 
         // Unit-test fallback when appContext is null: copy from workspace assets/rime if present
@@ -2001,6 +2157,7 @@ class RimeDataManager(
                 dst.parentFile?.mkdirs()
                 if (src.exists() && (forceOverwrite || !dst.exists() || dst.length() == 0L)) {
                     src.copyTo(dst, overwrite = true)
+                    mutated = true
                 }
             }
         }
@@ -2018,15 +2175,19 @@ class RimeDataManager(
                     dst.parentFile?.mkdirs()
                     if (src.exists() && (forceOverwrite || !dst.exists() || dst.length() == 0L)) {
                         src.copyTo(dst, overwrite = true)
+                        mutated = true
                     }
                 }
                 if (File(xiaoheDir, "build/flypy.table.bin").exists() && !File(xiaoheDir, "flypy.dict.yaml").exists()) {
-                    runCatching { File(sharedDir, "flypy.dict.yaml").delete() }
+                    if (runCatching { File(sharedDir, "flypy.dict.yaml").delete() }.getOrDefault(false)) {
+                        mutated = true
+                    }
                     syncPrecompiledBinariesToUserBuild(File(sharedDir, "build"))
                 }
             }
         }
-        File(sharedDir, BUILTIN_ASSETS_VERSION_FILENAME).writeText(BUILTIN_ASSETS_VERSION, Charsets.UTF_8)
+        writeTextIfChanged(File(sharedDir, BUILTIN_ASSETS_VERSION_FILENAME), BUILTIN_ASSETS_VERSION)
+        return mutated
     }
 
     private fun syncPrecompiledBinariesToUserBuild(sourceBuildDir: File) {

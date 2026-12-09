@@ -70,6 +70,8 @@ class AppRepository(
 
     internal val fallbackPredictionStore: PredictionStore = PredictionStore.inMemory()
 
+    private val clipboardLock = Any()
+
     private val _clipboardItems = MutableStateFlow(
         pruneClipboardByRetention(loadClipboardInternal(), _settings.value.clipboardRetention)
     )
@@ -659,9 +661,11 @@ class AppRepository(
     }
 
     private fun saveClipboardList(updated: List<ClipboardEntry>) {
-        val sorted = sortClipboardEntries(updated)
-        _clipboardItems.value = sorted
-        publicStore.putString(KEY_CLIPBOARD, gson.toJson(sorted))
+        synchronized(clipboardLock) {
+            val sorted = sortClipboardEntries(updated)
+            _clipboardItems.value = sorted
+            publicStore.putString(KEY_CLIPBOARD, gson.toJson(sorted))
+        }
     }
 
     fun recordClipboardText(
@@ -673,18 +677,22 @@ class AppRepository(
         if ((!_settings.value.clipboardEnabled || clipRetention == HistoryRetention.NEVER) && !pinned) {
             return null
         }
-        val prunedBase = pruneClipboardByRetention(_clipboardItems.value, clipRetention, nowMs)
-        val (updated, entry) = upsertClipboardList(
-            existing = prunedBase,
-            rawText = rawText,
-            forcePinned = pinned,
-            nowMs = nowMs,
-            maxUnpinned = MAX_CLIPBOARD_UNPINNED
-        )
-        if (entry != null) {
-            saveClipboardList(updated)
+        return synchronized(clipboardLock) {
+            val prunedBase = pruneClipboardByRetention(_clipboardItems.value, clipRetention, nowMs)
+            val (updated, entry) = upsertClipboardList(
+                existing = prunedBase,
+                rawText = rawText,
+                forcePinned = pinned,
+                nowMs = nowMs,
+                maxUnpinned = MAX_CLIPBOARD_UNPINNED
+            )
+            if (entry != null) {
+                val sorted = sortClipboardEntries(updated)
+                _clipboardItems.value = sorted
+                publicStore.putString(KEY_CLIPBOARD, gson.toJson(sorted))
+            }
+            entry
         }
-        return entry
     }
 
     private fun migrateLegacyPinnedClipboardToSnippetsIfNeeded() {
@@ -829,53 +837,63 @@ class AppRepository(
 
     fun deleteClipboardItems(ids: Set<String>) {
         if (ids.isEmpty()) return
-        val curr = _clipboardItems.value
-        val updated = curr.filterNot { it.id in ids }
-        if (updated.size != curr.size) {
-            saveClipboardList(updated)
+        synchronized(clipboardLock) {
+            val curr = _clipboardItems.value
+            val updated = curr.filterNot { it.id in ids }
+            if (updated.size != curr.size) {
+                saveClipboardList(updated)
+            }
         }
     }
 
     fun togglePinClipboardItem(id: String) {
-        val curr = _clipboardItems.value
-        if (curr.none { it.id == id }) return
-        val updated = curr.map { item ->
-            if (item.id == id) item.copy(isPinned = !item.isPinned) else item
-        }
-        saveClipboardList(updated)
-    }
-
-    fun movePinnedClipboardItem(id: String, delta: Int) {
-        if (delta == 0) return
-        val curr = _clipboardItems.value
-        val pinned = curr.filter { it.isPinned }.toMutableList()
-        val idx = pinned.indexOfFirst { it.id == id }
-        val targetIdx = idx + delta
-        if (idx < 0 || targetIdx !in pinned.indices) return
-        val tmp = pinned[idx]
-        pinned[idx] = pinned[targetIdx]
-        pinned[targetIdx] = tmp
-        val orderById = pinned.mapIndexed { orderIdx, item -> item.id to (orderIdx + 1) }.toMap()
-        val updated = curr.map { item ->
-            val assigned = orderById[item.id]
-            if (item.isPinned && assigned != null) item.copy(pinOrder = assigned) else item
-        }
-        saveClipboardList(updated)
-    }
-
-    fun deleteClipboardItem(id: String) {
-        val curr = _clipboardItems.value
-        val updated = curr.filterNot { it.id == id }
-        if (updated.size != curr.size) {
+        synchronized(clipboardLock) {
+            val curr = _clipboardItems.value
+            if (curr.none { it.id == id }) return
+            val updated = curr.map { item ->
+                if (item.id == id) item.copy(isPinned = !item.isPinned) else item
+            }
             saveClipboardList(updated)
         }
     }
 
+    fun movePinnedClipboardItem(id: String, delta: Int) {
+        if (delta == 0) return
+        synchronized(clipboardLock) {
+            val curr = _clipboardItems.value
+            val pinned = curr.filter { it.isPinned }.toMutableList()
+            val idx = pinned.indexOfFirst { it.id == id }
+            val targetIdx = idx + delta
+            if (idx < 0 || targetIdx !in pinned.indices) return
+            val tmp = pinned[idx]
+            pinned[idx] = pinned[targetIdx]
+            pinned[targetIdx] = tmp
+            val orderById = pinned.mapIndexed { orderIdx, item -> item.id to (orderIdx + 1) }.toMap()
+            val updated = curr.map { item ->
+                val assigned = orderById[item.id]
+                if (item.isPinned && assigned != null) item.copy(pinOrder = assigned) else item
+            }
+            saveClipboardList(updated)
+        }
+    }
+
+    fun deleteClipboardItem(id: String) {
+        synchronized(clipboardLock) {
+            val curr = _clipboardItems.value
+            val updated = curr.filterNot { it.id == id }
+            if (updated.size != curr.size) {
+                saveClipboardList(updated)
+            }
+        }
+    }
+
     fun clearUnpinnedClipboardItems() {
-        val curr = _clipboardItems.value
-        val pinnedOnly = curr.filter { it.isPinned }
-        if (pinnedOnly.size != curr.size) {
-            saveClipboardList(pinnedOnly)
+        synchronized(clipboardLock) {
+            val curr = _clipboardItems.value
+            val pinnedOnly = curr.filter { it.isPinned }
+            if (pinnedOnly.size != curr.size) {
+                saveClipboardList(pinnedOnly)
+            }
         }
     }
 

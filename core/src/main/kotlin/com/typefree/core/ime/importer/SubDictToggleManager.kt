@@ -538,11 +538,26 @@ class SubDictToggleManager(
                 }
             }
         }
-        customFile.writeText(content, StandardCharsets.UTF_8)
+        val existingShared = if (customFile.isFile) {
+            runCatching { customFile.readText(StandardCharsets.UTF_8) }.getOrNull()
+        } else {
+            null
+        }
+        if (existingShared != content) {
+            customFile.writeText(content, StandardCharsets.UTF_8)
+        }
         val targetUserDir = userDir
         if (targetUserDir != null && targetUserDir.absolutePath != schemaRootDir.absolutePath) {
             targetUserDir.mkdirs()
-            File(targetUserDir, "$schemaId.custom.yaml").writeText(content, StandardCharsets.UTF_8)
+            val userCustomFile = File(targetUserDir, "$schemaId.custom.yaml")
+            val existingUser = if (userCustomFile.isFile) {
+                runCatching { userCustomFile.readText(StandardCharsets.UTF_8) }.getOrNull()
+            } else {
+                null
+            }
+            if (existingUser != content) {
+                userCustomFile.writeText(content, StandardCharsets.UTF_8)
+            }
         }
         loadedCustomSignatures[schemaId] = computeCustomSignature(customFile)
     }

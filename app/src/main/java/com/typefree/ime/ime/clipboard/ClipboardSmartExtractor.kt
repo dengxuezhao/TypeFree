@@ -84,13 +84,78 @@ object ClipboardSmartExtractor {
     )
 
     private val WHITESPACE_REGEX = Regex("\\s+")
+    private val DATE_LIKE_REGEX = Regex("^20\\d{2}-\\d{1,2}-\\d{1,2}$")
+
+    private const val MAX_EXTRACT_SCAN_CHARS = 2_000
+    private const val MAX_CACHE_ENTRIES = 512
+
+    private data class ExtractionCacheKey(
+        val lang: AppLang,
+        val text: String
+    )
+
+    private val cacheLock = Any()
+    private val extractionCache = object : LinkedHashMap<ExtractionCacheKey, List<SmartClipExtraction>>(
+        64,
+        0.75f,
+        true
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<ExtractionCacheKey, List<SmartClipExtraction>>?
+        ): Boolean = size > MAX_CACHE_ENTRIES
+    }
+
+    private val monthDayFormatter: ThreadLocal<SimpleDateFormat> = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MM-dd", Locale.US)
+    }
+
+    internal fun clearCacheForTest() {
+        synchronized(cacheLock) {
+            extractionCache.clear()
+        }
+    }
 
     /**
      * Extracts all distinct actionable entities from [rawText] in priority order.
+     * Results are bounded-LRU cached by `(lang, trimmedText)` so repeated clipboard opens
+     * and card compositions stay O(1) on the UI thread.
      */
     fun extractAll(rawText: String, lang: AppLang = AppLang.ZH_CN): List<SmartClipExtraction> {
         val trimmed = rawText.trim()
-        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.length < 4) return emptyList()
+
+        val key = ExtractionCacheKey(lang, trimmed)
+        synchronized(cacheLock) {
+            extractionCache[key]?.let { return it }
+        }
+
+        val computed = computeExtractAll(trimmed, lang)
+        synchronized(cacheLock) {
+            extractionCache[key] = computed
+        }
+        return computed
+    }
+
+    private fun computeExtractAll(trimmed: String, lang: AppLang): List<SmartClipExtraction> {
+        val scanText = if (trimmed.length > MAX_EXTRACT_SCAN_CHARS) {
+            trimmed.substring(0, MAX_EXTRACT_SCAN_CHARS)
+        } else {
+            trimmed
+        }
+
+        var hasDigit = false
+        var hasAt = false
+        var hasOne = false
+        for (i in 0 until scanText.length) {
+            val ch = scanText[i]
+            if (ch in '0'..'9') {
+                hasDigit = true
+                if (ch == '1') hasOne = true
+            } else if (ch == '@') {
+                hasAt = true
+            }
+        }
+        val hasUrlScheme = scanText.contains("://")
 
         val results = mutableListOf<SmartClipExtraction>()
         val seenValues = mutableSetOf<String>()
@@ -112,11 +177,11 @@ object ClipboardSmartExtractor {
         }
 
         // 1. Express / Cabinet Pickup Codes (Cainiao 3-2-1048, Fengchao 425666, etc.)
-        if (PICKUP_KEYWORDS_REGEX.containsMatchIn(trimmed)) {
-            HYPHENATED_PICKUP_REGEX.findAll(trimmed).forEach { matchResult ->
+        if (hasDigit && PICKUP_KEYWORDS_REGEX.containsMatchIn(scanText)) {
+            HYPHENATED_PICKUP_REGEX.findAll(scanText).forEach { matchResult ->
                 val candidate = matchResult.groupValues[1]
                 // Must contain at least one digit and not look like a date (2026-11-10)
-                val looksLikeDate = Regex("^20\\d{2}-\\d{1,2}-\\d{1,2}$").matches(candidate)
+                val looksLikeDate = DATE_LIKE_REGEX.matches(candidate)
                 if (candidate.any { it.isDigit() } && !looksLikeDate) {
                     addUnique(
                         kind = SmartClipKind.PICKUP_CODE,
@@ -125,7 +190,7 @@ object ClipboardSmartExtractor {
                     )
                 }
             }
-            CABINET_PICKUP_REGEX.findAll(trimmed).forEach { matchResult ->
+            CABINET_PICKUP_REGEX.findAll(scanText).forEach { matchResult ->
                 val candidate = matchResult.groupValues[1]
                 if (candidate.isNotBlank()) {
                     addUnique(
@@ -136,7 +201,7 @@ object ClipboardSmartExtractor {
                 }
             }
             if (results.none { it.kind == SmartClipKind.PICKUP_CODE }) {
-                val fallbackDigitCode = OTP_CANDIDATE_REGEX.findAll(trimmed)
+                val fallbackDigitCode = OTP_CANDIDATE_REGEX.findAll(scanText)
                     .map { it.groupValues[1] }
                     .firstOrNull { candidate ->
                         !(candidate.length == 4 && candidate.toIntOrNull() in 2020..2035)
@@ -152,8 +217,8 @@ object ClipboardSmartExtractor {
         }
 
         // 2. Verification Code (OTP 4-8 digits when message contains OTP context keywords)
-        if (OTP_KEYWORDS_REGEX.containsMatchIn(trimmed)) {
-            val match = OTP_CANDIDATE_REGEX.findAll(trimmed)
+        if (hasDigit && OTP_KEYWORDS_REGEX.containsMatchIn(scanText)) {
+            val match = OTP_CANDIDATE_REGEX.findAll(scanText)
                 .map { it.groupValues[1] }
                 .firstOrNull { candidate ->
                     // Avoid matching 4-digit current years like 2024..2030 when a real 6-digit code follows
@@ -170,20 +235,9 @@ object ClipboardSmartExtractor {
         }
 
         // 3. Express Tracking Numbers (SF/JD/YT/JT/EMS or explicit context)
-        EXPLICIT_CARRIER_TRACKING_REGEX.findAll(trimmed).forEach { matchResult ->
-            val tracking = matchResult.groupValues[1].uppercase(Locale.US)
-            val shortLabel = if (tracking.length > 12) tracking.take(10) + "…" else tracking
-            addUnique(
-                kind = SmartClipKind.TRACKING_NUMBER,
-                value = tracking,
-                chipLabel = "$trackPrefix $shortLabel"
-            )
-        }
-        CONTEXT_TRACKING_REGEX.findAll(trimmed).forEach { matchResult ->
-            val tracking = matchResult.groupValues[1]
-            // Avoid mistaking 11-digit mobile numbers for tracking numbers
-            val isPhone = tracking.length == 11 && tracking.startsWith("1") && tracking.all { it.isDigit() }
-            if (!isPhone && tracking.count { it.isDigit() } >= 8) {
+        if (hasDigit && scanText.length >= 12) {
+            EXPLICIT_CARRIER_TRACKING_REGEX.findAll(scanText).forEach { matchResult ->
+                val tracking = matchResult.groupValues[1].uppercase(Locale.US)
                 val shortLabel = if (tracking.length > 12) tracking.take(10) + "…" else tracking
                 addUnique(
                     kind = SmartClipKind.TRACKING_NUMBER,
@@ -191,70 +245,141 @@ object ClipboardSmartExtractor {
                     chipLabel = "$trackPrefix $shortLabel"
                 )
             }
-        }
-
-        // 4. HTTP / HTTPS URLs
-        URL_REGEX.findAll(trimmed).forEach { matchResult ->
-            val url = matchResult.value.trimEnd('.', ',', ';', ')', ']', '，', '。', '！', '？', '；', '：', '）', '】')
-            if (url.length >= 10) {
-                val host = url.removePrefix("https://").removePrefix("http://").substringBefore('/')
-                val shortHost = if (host.length > 16) host.take(15) + "…" else host
-                addUnique(
-                    kind = SmartClipKind.URL,
-                    value = url,
-                    chipLabel = "🔗 $shortHost"
-                )
-            }
-        }
-
-        // 5. Email Addresses
-        EMAIL_REGEX.findAll(trimmed).forEach { matchResult ->
-            val email = matchResult.value
-            val shortEmail = if (email.length > 18) email.take(17) + "…" else email
-            addUnique(
-                kind = SmartClipKind.EMAIL,
-                value = email,
-                chipLabel = "✉️ $shortEmail"
-            )
-        }
-
-        // 6. Mobile Phone Numbers
-        CN_MOBILE_REGEX.findAll(trimmed).forEach { matchResult ->
-            val rawPhone = matchResult.groupValues.getOrNull(1).orEmpty()
-            val digitsOnly = rawPhone.filter { it.isDigit() }
-            if (digitsOnly.length == 11) {
-                addUnique(
-                    kind = SmartClipKind.PHONE,
-                    value = digitsOnly,
-                    chipLabel = "📱 $digitsOnly"
-                )
-            }
-        }
-
-        // 7. Recipient / Shipping Address (extracted when embedded in multi-field contact/shipping info)
-        val hasPhoneOrHint = results.any { it.kind == SmartClipKind.PHONE } || ADDRESS_HINT_REGEX.containsMatchIn(trimmed)
-        if (hasPhoneOrHint) {
-            CN_ADDRESS_SEGMENT_REGEX.find(trimmed)?.groupValues?.getOrNull(1)?.let { addr ->
-                val cleanAddr = addr.trim()
-                if (cleanAddr.length >= 8 && cleanAddr != trimmed) {
-                    val shortAddr = if (cleanAddr.length > 12) cleanAddr.take(11) + "…" else cleanAddr
+            CONTEXT_TRACKING_REGEX.findAll(scanText).forEach { matchResult ->
+                val tracking = matchResult.groupValues[1]
+                // Avoid mistaking 11-digit mobile numbers for tracking numbers
+                val isPhone = tracking.length == 11 && tracking.startsWith("1") && tracking.all { it.isDigit() }
+                if (!isPhone && tracking.count { it.isDigit() } >= 8) {
+                    val shortLabel = if (tracking.length > 12) tracking.take(10) + "…" else tracking
                     addUnique(
-                        kind = SmartClipKind.ADDRESS,
-                        value = cleanAddr,
-                        chipLabel = "📍 $shortAddr"
+                        kind = SmartClipKind.TRACKING_NUMBER,
+                        value = tracking,
+                        chipLabel = "$trackPrefix $shortLabel"
                     )
                 }
             }
         }
 
-        return results
+        // 4. HTTP / HTTPS URLs
+        if (hasUrlScheme) {
+            URL_REGEX.findAll(scanText).forEach { matchResult ->
+                val url = matchResult.value.trimEnd('.', ',', ';', ')', ']', '，', '。', '！', '？', '；', '：', '）', '】')
+                if (url.length >= 10) {
+                    val host = url.removePrefix("https://").removePrefix("http://").substringBefore('/')
+                    val shortHost = if (host.length > 16) host.take(15) + "…" else host
+                    addUnique(
+                        kind = SmartClipKind.URL,
+                        value = url,
+                        chipLabel = "🔗 $shortHost"
+                    )
+                }
+            }
+        }
+
+        // 5. Email Addresses
+        if (hasAt) {
+            EMAIL_REGEX.findAll(scanText).forEach { matchResult ->
+                val email = matchResult.value
+                val shortEmail = if (email.length > 18) email.take(17) + "…" else email
+                addUnique(
+                    kind = SmartClipKind.EMAIL,
+                    value = email,
+                    chipLabel = "✉️ $shortEmail"
+                )
+            }
+        }
+
+        // 6. Mobile Phone Numbers
+        if (hasOne && scanText.length >= 11) {
+            CN_MOBILE_REGEX.findAll(scanText).forEach { matchResult ->
+                val rawPhone = matchResult.groupValues.getOrNull(1).orEmpty()
+                val digitsOnly = rawPhone.filter { it.isDigit() }
+                if (digitsOnly.length == 11) {
+                    addUnique(
+                        kind = SmartClipKind.PHONE,
+                        value = digitsOnly,
+                        chipLabel = "📱 $digitsOnly"
+                    )
+                }
+            }
+        }
+
+        // 7. Recipient / Shipping Address (extracted when embedded in multi-field contact/shipping info)
+        if (scanText.length >= 10) {
+            val hasPhoneOrHint = results.any { it.kind == SmartClipKind.PHONE } ||
+                ADDRESS_HINT_REGEX.containsMatchIn(scanText)
+            if (hasPhoneOrHint) {
+                CN_ADDRESS_SEGMENT_REGEX.find(scanText)?.groupValues?.getOrNull(1)?.let { addr ->
+                    val cleanAddr = addr.trim()
+                    if (cleanAddr.length >= 8 && cleanAddr != trimmed) {
+                        val shortAddr = if (cleanAddr.length > 12) cleanAddr.take(11) + "…" else cleanAddr
+                        addUnique(
+                            kind = SmartClipKind.ADDRESS,
+                            value = cleanAddr,
+                            chipLabel = "📍 $shortAddr"
+                        )
+                    }
+                }
+            }
+        }
+
+        return if (results.isEmpty()) emptyList() else results
     }
 
     /**
      * Extracts the highest-priority actionable token from [rawText], or null if none is present.
      */
-    fun extractPrimary(rawText: String): SmartClipExtraction? {
-        return extractAll(rawText).firstOrNull()
+    fun extractPrimary(rawText: String, lang: AppLang = AppLang.ZH_CN): SmartClipExtraction? {
+        return extractAll(rawText, lang).firstOrNull()
+    }
+
+    /**
+     * Returns the exact smart item count immediately if every item in [items] is already cached
+     * (zero regex execution), or `null` when background warming is still needed.
+     */
+    fun peekCachedSmartCount(items: List<ClipboardEntry>, lang: AppLang = AppLang.ZH_CN): Int? {
+        if (items.isEmpty()) return 0
+        var count = 0
+        synchronized(cacheLock) {
+            for (item in items) {
+                val trimmed = item.text.trim()
+                if (trimmed.length < 4) continue
+                val cached = extractionCache[ExtractionCacheKey(lang, trimmed)] ?: return null
+                if (cached.isNotEmpty()) count++
+            }
+        }
+        return count
+    }
+
+    /**
+     * Non-blocking count of items already known to have smart extractions in cache.
+     */
+    fun peekPartialCachedSmartCount(items: List<ClipboardEntry>, lang: AppLang = AppLang.ZH_CN): Int {
+        if (items.isEmpty()) return 0
+        var count = 0
+        synchronized(cacheLock) {
+            for (item in items) {
+                val trimmed = item.text.trim()
+                if (trimmed.length < 4) continue
+                val cached = extractionCache[ExtractionCacheKey(lang, trimmed)]
+                if (!cached.isNullOrEmpty()) count++
+            }
+        }
+        return count
+    }
+
+    /**
+     * Computes exact smart-item count across [items] while warming the LRU cache.
+     * Intended to be called on `Dispatchers.Default` on cold opens.
+     */
+    fun countSmartItems(items: List<ClipboardEntry>, lang: AppLang = AppLang.ZH_CN): Int {
+        var count = 0
+        for (item in items) {
+            if (extractPrimary(item.text, lang) != null) {
+                count++
+            }
+        }
+        return count
     }
 
     /**
@@ -263,13 +388,64 @@ object ClipboardSmartExtractor {
     fun filterItems(
         items: List<ClipboardEntry>,
         tab: ClipboardFilterTab,
-        hidePinnedInAll: Boolean = false
+        hidePinnedInAll: Boolean = false,
+        lang: AppLang = AppLang.ZH_CN
     ): List<ClipboardEntry> {
         return when (tab) {
             ClipboardFilterTab.ALL -> if (hidePinnedInAll) items.filterNot { it.isPinned } else items
             ClipboardFilterTab.PINNED -> items.filter { it.isPinned }
-            ClipboardFilterTab.SMART -> items.filter { extractPrimary(it.text) != null }
+            ClipboardFilterTab.SMART -> items.filter { extractPrimary(it.text, lang) != null }
         }
+    }
+
+    /**
+     * Builds a bounded multi-line preview for a clipboard card (max 3 displayed lines)
+     * without splitting or shaping entire multi-kilobyte clipboard texts on the UI thread.
+     */
+    fun formatCardBodyPreview(
+        rawText: String,
+        maxChars: Int = 220,
+        maxLines: Int = 4
+    ): String {
+        val len = rawText.length
+        if (len == 0) return ""
+        val sb = StringBuilder(minOf(len, maxChars + 8))
+        var lineCount = 0
+        var i = 0
+        while (i < len && lineCount < maxLines && sb.length < maxChars) {
+            while (i < len && (rawText[i] == '\r' || rawText[i] == '\n')) {
+                i++
+            }
+            if (i >= len) break
+            var lineEnd = i
+            val scanLimit = minOf(len, i + (maxChars - sb.length) + 64)
+            while (lineEnd < scanLimit && rawText[lineEnd] != '\r' && rawText[lineEnd] != '\n') {
+                lineEnd++
+            }
+            var trimmedStart = i
+            if (lineCount == 0) {
+                while (trimmedStart < lineEnd && rawText[trimmedStart].isWhitespace()) {
+                    trimmedStart++
+                }
+            }
+            var trimmedEnd = lineEnd
+            while (trimmedEnd > trimmedStart && rawText[trimmedEnd - 1].isWhitespace()) {
+                trimmedEnd--
+            }
+            if (trimmedEnd > trimmedStart) {
+                if (sb.isNotEmpty()) sb.append('\n')
+                val remaining = maxChars - sb.length
+                val sliceLen = minOf(trimmedEnd - trimmedStart, remaining)
+                sb.append(rawText, trimmedStart, trimmedStart + sliceLen)
+                lineCount++
+            }
+            // Advance past the remainder of this physical line if truncated mid-line
+            i = lineEnd
+            while (i < len && rawText[i] != '\r' && rawText[i] != '\n') {
+                i++
+            }
+        }
+        return sb.toString()
     }
 
     /**
@@ -282,7 +458,7 @@ object ClipboardSmartExtractor {
     }
 
     /**
-     * Formats human-friendly relative timestamp (`刚刚`, `5分钟前`, `2小时前`, `MM-dd HH:mm`).
+     * Formats human-friendly relative timestamp (`刚刚`, `5分钟前`, `2小时前`, `MM-dd`).
      */
     fun formatRelativeTime(
         timestampMs: Long,
@@ -301,7 +477,8 @@ object ClipboardSmartExtractor {
                 AppStrings.pick(lang, "${h}小时前", "${h}h ago", "${h}小時前")
             }
             diffSec < 172_800L -> AppStrings.pick(lang, "昨天", "Yesterday", "昨天")
-            else -> SimpleDateFormat("MM-dd", Locale.US).format(Date(timestampMs))
+            else -> monthDayFormatter.get()?.format(Date(timestampMs))
+                ?: SimpleDateFormat("MM-dd", Locale.US).format(Date(timestampMs))
         }
     }
 }

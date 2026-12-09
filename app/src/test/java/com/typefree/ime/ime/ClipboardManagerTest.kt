@@ -108,4 +108,45 @@ class ClipboardManagerTest {
         assertTrue(list[0].isPinned && list[1].isPinned)
         assertEquals("临时复制条目 #205", list[2].text)
     }
+
+    @Test
+    fun `smart extractor cache warms and peeks exact smart count without rescanning`() {
+        ClipboardSmartExtractor.clearCacheForTest()
+        val longPlainScript = buildString {
+            repeat(80) { idx ->
+                append("# step $idx installing local helper modules without entities\n")
+            }
+        }
+        val entries = listOf(
+            ClipboardEntry(id = "a", text = "【菜鸟驿站】取件码 3-2-1048 请及时领取", timestamp = 300L),
+            ClipboardEntry(id = "b", text = longPlainScript, timestamp = 200L),
+            ClipboardEntry(id = "c", text = "官网 https://typefree.xuezhao.space/pro 查看详情", timestamp = 100L),
+            ClipboardEntry(id = "d", text = "短词", timestamp = 50L)
+        )
+
+        assertNull(ClipboardSmartExtractor.peekCachedSmartCount(entries))
+        assertEquals(0, ClipboardSmartExtractor.peekPartialCachedSmartCount(entries))
+
+        val total = ClipboardSmartExtractor.countSmartItems(entries)
+        assertEquals(2, total)
+        assertEquals(2, ClipboardSmartExtractor.peekCachedSmartCount(entries))
+        assertEquals(2, ClipboardSmartExtractor.peekPartialCachedSmartCount(entries))
+    }
+
+    @Test
+    fun `formatCardBodyPreview bounds multi-kilobyte clipboard text to compact non-empty lines`() {
+        val multiKb = buildString {
+            append("\n   \n  # 1. 下载并解压 Win32-OpenSSH   \n\n")
+            append("Expand-Archive -Path OpenSSH.zip   \n")
+            repeat(120) { idx ->
+                append("line_$idx = very_long_payload_segment_for_benchmarking_card_preview_truncation\n")
+            }
+        }
+
+        val preview = ClipboardSmartExtractor.formatCardBodyPreview(multiKb)
+        assertTrue(preview.startsWith("# 1. 下载并解压 Win32-OpenSSH\nExpand-Archive -Path OpenSSH.zip"))
+        assertTrue("Expected bounded preview <= 220 chars, got ${preview.length}", preview.length <= 220)
+        assertTrue("Expected at most 4 lines", preview.lines().size <= 4)
+        assertEquals("", ClipboardSmartExtractor.formatCardBodyPreview("   \n\n  "))
+    }
 }

@@ -82,8 +82,10 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
     private var autoLearnToastJob: Job? = null
     private var quickToastJob: Job? = null
     private var freshClipBannerJob: Job? = null
+    private var clipboardSyncJob: Job? = null
 
     private var clipboardManager: ClipboardManager? = null
+    @Volatile
     private var lastObservedSystemClip: String? = null
     private val primaryClipListener = ClipboardManager.OnPrimaryClipChangedListener {
         syncSystemClipboardIfNeeded(allowFreshBanner = true)
@@ -212,6 +214,14 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
                         pinnedWordsForCurrentCode = typingController.codetableEnhancedEngine?.currentPinnedWordsForBuffer().orEmpty()
                     )
                 }
+                ImeDiagnosticLogger.updateRuntimeState(
+                    mapOf(
+                        "rimeDeployState" to deployState::class.java.simpleName,
+                        "rimeReady" to operational.toString(),
+                        "rimeSchema" to dm.rimeBridge.activeSchemaId.ifBlank { "none" },
+                        "rimeWords" to dm.rimeBridge.wordCount.toString()
+                    )
+                )
                 if (ready && typingController.isComposing) {
                     typingController.syncEngineStateToUi()
                 }
@@ -416,6 +426,20 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
             event = "onStartInputView",
             detail = "pkg=${_imeState.value.targetPackage} restarting=$restarting incog=${_imeState.value.isIncognitoMode} pwd=${ImeLogic.isPasswordEditorInputType(_imeState.value.currentInputType)}"
         )
+        runCatching {
+            val dm = TypeFreeApp.instance.rimeDataManager
+            val s = repository.settings.value
+            ImeDiagnosticLogger.updateRuntimeState(
+                mapOf(
+                    "imeChineseMode" to _imeState.value.isFlypyChineseMode.toString(),
+                    "activeThemeId" to s.themePreference.name,
+                    "rimeDeployState" to (dm.deploymentState.value::class.java.simpleName ?: "Unknown"),
+                    "rimeReady" to dm.isReady.toString(),
+                    "rimeSchema" to dm.rimeBridge.activeSchemaId.ifBlank { "none" },
+                    "rimeWords" to dm.rimeBridge.wordCount.toString()
+                )
+            )
+        }
         typingController.codetableEnhancedEngine?.let { eng ->
             eng.reloadShadowRules()
             eng.reloadUserDictWordsCache()
@@ -564,6 +588,7 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
             outInsets.visibleTopInsets = adjustedTop
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_CONTENT
             outInsets.touchableRegion.setEmpty()
+            ImeDiagnosticLogger.updateRuntimeStateEntry("imeContentTopPx", adjustedTop.toString())
         }
     }
 
@@ -1530,7 +1555,8 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
     // -------------------------------------------------------------------------
 
     override fun syncSystemClipboardIfNeeded(allowFreshBanner: Boolean) {
-        if (_imeState.value.isIncognitoMode) return
+        val stateSnapshot = _imeState.value
+        if (stateSnapshot.isIncognitoMode) return
         val currentSettings = repository.settings.value
         if (!currentSettings.clipboardEnabled) return
 
@@ -1539,36 +1565,43 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
                 clipboardManager = it
             }
             ?: return
+        val showFreshBanner = allowFreshBanner && currentSettings.clipboardQuickPasteSuggestion
 
-        val clip = runCatching { cm.primaryClip }.getOrNull() ?: return
-        if (clip.itemCount <= 0) return
+        clipboardSyncJob?.cancel()
+        clipboardSyncJob = serviceScope.launch(Dispatchers.IO) {
+            val clip = runCatching { cm.primaryClip }.getOrNull() ?: return@launch
+            if (clip.itemCount <= 0) return@launch
 
-        // Respect Android 13+ EXTRA_IS_SENSITIVE so password-manager secrets are not persisted
-        val isSensitive = runCatching {
-            clip.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) ?: false
-        }.getOrDefault(false)
-        if (isSensitive) return
+            // Respect Android 13+ EXTRA_IS_SENSITIVE so password-manager secrets are not persisted
+            val isSensitive = runCatching {
+                clip.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) ?: false
+            }.getOrDefault(false)
+            if (isSensitive) return@launch
 
-        val rawText = runCatching {
-            clip.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-        }.getOrDefault("")
-        val normalized = rawText.trim()
-        if (normalized.isEmpty()) return
+            val rawText = runCatching {
+                clip.getItemAt(0)?.coerceToText(this@TypeFreeInputMethodService)?.toString().orEmpty()
+            }.getOrDefault("")
+            val normalized = rawText.trim()
+            if (normalized.isEmpty()) return@launch
 
-        if (normalized == lastObservedSystemClip) return
-        lastObservedSystemClip = normalized
+            if (normalized == lastObservedSystemClip) return@launch
+            lastObservedSystemClip = normalized
 
-        val savedEntry = repository.recordClipboardText(rawText) ?: return
-        if (allowFreshBanner && currentSettings.clipboardQuickPasteSuggestion && !_imeState.value.isClipboardOpen) {
-            freshClipBannerJob?.cancel()
-            _imeState.update { it.copy(freshClipboardBannerItem = savedEntry) }
-            freshClipBannerJob = serviceScope.launch {
-                delay(45_000L)
-                _imeState.update { curr ->
-                    if (curr.freshClipboardBannerItem?.id == savedEntry.id) {
-                        curr.copy(freshClipboardBannerItem = null)
-                    } else {
-                        curr
+            val savedEntry = repository.recordClipboardText(rawText) ?: return@launch
+            if (showFreshBanner && !_imeState.value.isClipboardOpen) {
+                withContext(Dispatchers.Main) {
+                    if (_imeState.value.isClipboardOpen) return@withContext
+                    freshClipBannerJob?.cancel()
+                    _imeState.update { it.copy(freshClipboardBannerItem = savedEntry) }
+                    freshClipBannerJob = serviceScope.launch {
+                        delay(45_000L)
+                        _imeState.update { curr ->
+                            if (curr.freshClipboardBannerItem?.id == savedEntry.id) {
+                                curr.copy(freshClipboardBannerItem = null)
+                            } else {
+                                curr
+                            }
+                        }
                     }
                 }
             }
@@ -1583,7 +1616,6 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
             typingController.onPanelSwitched()
         }
         voiceController.stopRecordingOnTabSwitchOrWindowHidden()
-        syncSystemClipboardIfNeeded(allowFreshBanner = false)
         freshClipBannerJob?.cancel()
         _imeState.update { prev ->
             prev.copy(
@@ -1597,6 +1629,8 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
                 isPunctuationStripOpen = false
             )
         }
+        // Sync system clipboard asynchronously off the UI thread so the panel renders on the very next frame.
+        syncSystemClipboardIfNeeded(allowFreshBanner = false)
     }
 
     private fun closeClipboardPanel() {

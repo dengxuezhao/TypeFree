@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -11,8 +12,11 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.platform.compositionContext
+import androidx.compose.ui.platform.findViewTreeCompositionContext
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -53,6 +57,7 @@ abstract class ComposeInputMethodService :
     private var attachedInsetsDecorView: View? = null
     private var attachedLayoutInputView: View? = null
     private var currentInputView: View? = null
+    private var currentComposeView: ComposeView? = null
     private var lastRawDecorBottomInsetPx: Int = 0
     private var hasObservedInsetsCallback: Boolean = false
     private var navBarColorArgb: Int = DEFAULT_LIGHT_NAV_BAR_COLOR_ARGB
@@ -321,12 +326,108 @@ abstract class ComposeInputMethodService :
         }
     }
 
+    protected fun ensureComposeLifecycleStarted() {
+        if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED &&
+            !lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) {
+            lifecycleRegistry.currentState = Lifecycle.State.STARTED
+        }
+        recordComposeDiagnosticState()
+    }
+
+    protected fun ensureComposeLifecycleResumed() {
+        if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED &&
+            lifecycleRegistry.currentState != Lifecycle.State.RESUMED
+        ) {
+            lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        }
+        recordComposeDiagnosticState()
+    }
+
+    private fun clearDeadWindowRecomposerLinks(startView: View) {
+        var cursor: View? = startView
+        var hops = 0
+        while (cursor != null && hops < 32) {
+            val ctx = cursor.compositionContext
+            if (ctx is Recomposer && ctx.currentState.value <= Recomposer.State.ShuttingDown) {
+                cursor.compositionContext = null
+            }
+            cursor = cursor.parent as? View
+            hops += 1
+        }
+        window?.window?.decorView?.let { decor ->
+            val decorCtx = decor.compositionContext
+            if (decorCtx is Recomposer && decorCtx.currentState.value <= Recomposer.State.ShuttingDown) {
+                decor.compositionContext = null
+            }
+        }
+    }
+
+    protected fun ensureComposeRecomposerHealthy(trigger: String) {
+        val composeView = currentComposeView ?: return
+        attachViewTreeOwners(composeView)
+        if (!composeView.isAttachedToWindow) {
+            recordComposeDiagnosticState()
+            return
+        }
+        val parentCtx = runCatching { composeView.findViewTreeCompositionContext() }.getOrNull()
+        val deadRecomposerState = (parentCtx as? Recomposer)
+            ?.currentState
+            ?.value
+            ?.takeIf { it <= Recomposer.State.ShuttingDown }
+        if (deadRecomposerState != null) {
+            clearDeadWindowRecomposerLinks(composeView)
+            composeView.disposeComposition()
+            ensureComposeLifecycleResumed()
+            runCatching { composeView.createComposition() }
+            composeView.requestLayout()
+            composeView.invalidate()
+            ImeDiagnosticLogger.record(
+                category = "IME_COMPOSE",
+                event = "recomposer_recovered",
+                detail = "trigger=$trigger prevState=$deadRecomposerState"
+            )
+        } else if (!composeView.hasComposition) {
+            ensureComposeLifecycleResumed()
+            runCatching { composeView.createComposition() }
+            composeView.requestLayout()
+            composeView.invalidate()
+            ImeDiagnosticLogger.record(
+                category = "IME_COMPOSE",
+                event = "composition_recreated",
+                detail = "trigger=$trigger"
+            )
+        }
+        recordComposeDiagnosticState()
+    }
+
+    private fun recordComposeDiagnosticState() {
+        val composeView = currentComposeView
+        val recomposerState = composeView?.let { view ->
+            val ctx = runCatching { view.findViewTreeCompositionContext() }.getOrNull()
+            when (ctx) {
+                is Recomposer -> ctx.currentState.value.name
+                null -> "none"
+                else -> ctx::class.java.simpleName
+            }
+        } ?: "no_view"
+        val decorVisible = window?.window?.decorView?.visibility == View.VISIBLE
+        ImeDiagnosticLogger.updateRuntimeState(
+            mapOf(
+                "composeLifecycle" to lifecycleRegistry.currentState.name,
+                "recomposerState" to recomposerState,
+                "imeWindowVisible" to decorVisible.toString()
+            )
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         attachViewTreeOwners()
+        recordComposeDiagnosticState()
     }
 
     override fun onInitializeInterface() {
@@ -344,31 +445,89 @@ abstract class ComposeInputMethodService :
 
     override fun onCreateInputView(): View {
         attachViewTreeOwners()
+        val minInputHeightPx = (180f * resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
         val composeView = ComposeView(this).apply {
+            minimumHeight = minInputHeightPx
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            attachViewTreeOwners(this)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            addOnAttachStateChangeListener(
+                object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) {
+                        attachViewTreeOwners(v)
+                        ensureComposeLifecycleResumed()
+                        ensureComposeRecomposerHealthy("compose_attached")
+                    }
+
+                    override fun onViewDetachedFromWindow(v: View) {
+                        recordComposeDiagnosticState()
+                    }
+                }
+            )
+            setContent {
+                KeyboardContent()
+            }
+        }
+        val hostContainer = object : FrameLayout(this) {
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(visibility)
+                if (visibility == View.VISIBLE) {
+                    ensureComposeLifecycleResumed()
+                    ensureComposeRecomposerHealthy("window_vis_visible")
+                } else {
+                    recordComposeDiagnosticState()
+                }
+            }
+
+            override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+                if (ev?.actionMasked == MotionEvent.ACTION_DOWN) {
+                    val lifecycleStalled = lifecycleRegistry.currentState != Lifecycle.State.DESTROYED &&
+                        lifecycleRegistry.currentState != Lifecycle.State.RESUMED
+                    val recomposerDead = runCatching {
+                        (composeView.findViewTreeCompositionContext() as? Recomposer)
+                            ?.currentState
+                            ?.value
+                            ?.let { it <= Recomposer.State.ShuttingDown }
+                            ?: false
+                    }.getOrDefault(false)
+                    if (lifecycleStalled || recomposerDead || !composeView.hasComposition) {
+                        ensureComposeLifecycleResumed()
+                        ensureComposeRecomposerHealthy("touch_down_guard")
+                    }
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
+            minimumHeight = minInputHeightPx
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
             attachViewTreeOwners(this)
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent {
-                KeyboardContent()
-            }
+            addView(composeView)
         }
-        currentInputView = composeView
+        currentComposeView = composeView
+        currentInputView = hostContainer
         installSoftInputWindowInsetsBridge()
-        return composeView
+        recordComposeDiagnosticState()
+        return hostContainer
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        ensureComposeLifecycleStarted()
         super.onStartInputView(info, restarting)
-        attachViewTreeOwners()
+        attachViewTreeOwners(currentComposeView)
         installSoftInputWindowInsetsBridge()
+        ensureComposeLifecycleResumed()
+        ensureComposeRecomposerHealthy("onStartInputView")
     }
 
     override fun onWindowShown() {
         super.onWindowShown()
-        attachViewTreeOwners()
+        attachViewTreeOwners(currentComposeView)
         installSoftInputWindowInsetsBridge()
         window?.window?.decorView?.let { decor ->
             decor.requestApplyInsets()
@@ -382,18 +541,17 @@ abstract class ComposeInputMethodService :
                 }
             }
         }
-        if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED &&
-            lifecycleRegistry.currentState != Lifecycle.State.RESUMED
-        ) {
-            lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-        }
+        ensureComposeLifecycleResumed()
+        ensureComposeRecomposerHealthy("onWindowShown")
     }
 
     override fun onWindowHidden() {
         super.onWindowHidden()
-        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            lifecycleRegistry.currentState = Lifecycle.State.CREATED
+        val decorStillVisible = window?.window?.decorView?.visibility == View.VISIBLE && isInputViewShown
+        if (!decorStillVisible && lifecycleRegistry.currentState == Lifecycle.State.RESUMED) {
+            lifecycleRegistry.currentState = Lifecycle.State.STARTED
         }
+        recordComposeDiagnosticState()
     }
 
     override fun onDestroy() {
@@ -405,6 +563,8 @@ abstract class ComposeInputMethodService :
         navBarBackdropView = null
         attachedInsetsDecorView = null
         attachedLayoutInputView = null
+        currentComposeView?.disposeComposition()
+        currentComposeView = null
         currentInputView = null
         if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
             lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)

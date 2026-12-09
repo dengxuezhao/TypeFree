@@ -58,6 +58,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -182,6 +183,13 @@ fun DictionaryScreen(repository: AppRepository) {
     val flypyDict by TypeFreeApp.instance.flypyDictionary.collectAsState()
     val rimeDeployState by TypeFreeApp.instance.rimeDataManager.deploymentState.collectAsState()
     val rimeScope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        val dm = TypeFreeApp.instance.rimeDataManager
+        dm.syncDeploymentStateIfOperational()
+        if (!dm.isReady) {
+            TypeFreeApp.instance.ensureRimeDeployed()
+        }
+    }
     val isCustomActive = remember(flypyDict) {
         FlypyDictionary.isCustomDictionaryActive(context)
     }
@@ -712,7 +720,8 @@ fun DictionaryScreen(repository: AppRepository) {
         // 1.7 Pinyin & Legacy TSV Compatibility Tools (collapsed automatically in codetable mode)
         item(key = "dict_pinyin_compat_tools_card") {
             val isDeployingRime = rimeDeployState is RimeDeploymentState.Deploying
-            val hasFullIce = (rimeDeployState as? RimeDeploymentState.Ready)?.hasFullRimeIce == true
+            val hasFullIce = (rimeDeployState as? RimeDeploymentState.Ready)?.hasFullRimeIce
+                ?: TypeFreeApp.instance.rimeDataManager.hasFullRimeIceDictionary()
             var compatToolsExpanded by rememberSaveable(isCodetableMode) {
                 mutableStateOf(!isCodetableMode)
             }

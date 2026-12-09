@@ -368,6 +368,7 @@ fun HomeSetupScreen(
 
     val a11yLiveConnected by TypeFreeBubbleController.isAccessibilityConnected.collectAsState()
     val forcePreviewVisible by TypeFreeBubbleController.forcePreviewVisible.collectAsState()
+    val bubbleTemporarilyHidden by TypeFreeBubbleController.temporarilyHidden.collectAsState()
 
     // System & Bubble Permissions State (Lifecycle ON_RESUME + WindowFocus event-driven, no 1s polling loop)
     var hasMicPermission by remember {
@@ -559,6 +560,10 @@ fun HomeSetupScreen(
         }
     }
 
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
     val selMin = minOf(sandboxValue.selection.start, sandboxValue.selection.end)
         .coerceIn(0, sandboxValue.text.length)
     val selMax = maxOf(sandboxValue.selection.start, sandboxValue.selection.end)
@@ -654,10 +659,14 @@ fun HomeSetupScreen(
         FloatingBubbleHeroCard(
             bubbleEnabled = settings.bubbleEnabled,
             forcePreviewVisible = forcePreviewVisible,
+            temporarilyHidden = bubbleTemporarilyHidden,
             hasMicPermission = hasMicPermission,
             hasOverlayPermission = hasOverlayPermission,
             isAccessibilityReady = isA11yReady,
             onToggleBubbleEnabled = { enabled ->
+                if (enabled) {
+                    TypeFreeBubbleController.setTemporarilyHidden(false)
+                }
                 repository.updateSettings { it.copy(bubbleEnabled = enabled) }
                 if (enabled && !TypeFreeBubbleController.hasOverlayPermission(context)) {
                     Toast.makeText(
@@ -672,6 +681,12 @@ fun HomeSetupScreen(
                     ).show()
                     TypeFreeBubbleController.openOverlayPermissionSettings(context)
                 } else {
+                    if (enabled &&
+                        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                     TypeFreeBubbleController.syncBubbleService(context)
                 }
             },
@@ -712,6 +727,10 @@ fun HomeSetupScreen(
             },
             onOpenAccessibility = {
                 TypeFreeBubbleController.openAccessibilitySettings(context)
+            },
+            onRestoreTemporarilyHidden = {
+                TypeFreeBubbleController.setTemporarilyHidden(false)
+                TypeFreeBubbleController.syncBubbleService(context)
             }
         )
 
@@ -1528,6 +1547,7 @@ private fun HeroMiniStatBox(
 private fun FloatingBubbleHeroCard(
     bubbleEnabled: Boolean,
     forcePreviewVisible: Boolean,
+    temporarilyHidden: Boolean,
     hasMicPermission: Boolean,
     hasOverlayPermission: Boolean,
     isAccessibilityReady: Boolean,
@@ -1535,7 +1555,8 @@ private fun FloatingBubbleHeroCard(
     onToggleForcePreview: (Boolean) -> Unit,
     onGrantMic: () -> Unit,
     onGrantOverlay: () -> Unit,
-    onOpenAccessibility: () -> Unit
+    onOpenAccessibility: () -> Unit,
+    onRestoreTemporarilyHidden: () -> Unit
 ) {
     var manualExpanded by rememberSaveable { mutableStateOf(false) }
     val showDetails = bubbleEnabled || manualExpanded
@@ -1629,11 +1650,17 @@ private fun FloatingBubbleHeroCard(
                             }
                         }
                         Text(
-                            text = if (bubbleEnabled) {
+                            text = if (bubbleEnabled && temporarilyHidden) {
                                 tr(
-                                    "已开启跨应用悬浮球 · 输入框聚焦时自动浮现",
-                                    "Enabled · Floating voice capsule appears automatically when any text field is focused",
-                                    "已開啟跨應用懸浮球 · 輸入框聚焦時自動浮現"
+                                    "已临时隐藏 · 点击下方按钮或通知栏随时恢复",
+                                    "Temporarily hidden · Tap below or notification to restore",
+                                    "已臨時隱藏 · 點擊下方按鈕或通知欄隨時恢復"
+                                )
+                            } else if (bubbleEnabled) {
+                                tr(
+                                    "短按口述/切模式 · 按住说话松手发 · 闲置贴边 · 拖底隐藏",
+                                    "Tap to toggle · Hold to talk · Auto half-dock · Drag bottom to hide",
+                                    "短按口述/切模式 · 按住說話放手發 · 閒置貼邊 · 拖底隱藏"
                                 )
                             } else {
                                 tr(
@@ -1662,6 +1689,37 @@ private fun FloatingBubbleHeroCard(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
+
+                    if (bubbleEnabled && temporarilyHidden) {
+                        Surface(
+                            onClick = onRestoreTemporarilyHidden,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(13.dp),
+                            color = TypeFreeEmerald.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, TypeFreeEmerald.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = tr("悬浮球已临时隐藏", "Floating bubble is hidden", "懸浮球已臨時隱藏"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TypeFreeEmerald
+                                )
+                                Text(
+                                    text = tr("立即恢复 →", "Restore →", "立即恢復 →"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = TypeFreeEmerald
+                                )
+                            }
+                        }
+                    }
 
                     BubblePermissionRow(
                         stepLabel = "1",
@@ -1741,6 +1799,17 @@ private fun FloatingBubbleHeroCard(
                             )
                         }
                     }
+
+                    Text(
+                        text = tr(
+                            "保活与恢复提示：允许通知权限后，临时隐藏可从通知栏一键恢复；若被系统杀后台导致无障碍断开，建议开启「自启动」、省电设为「无限制」并在最近任务加锁。",
+                            "Tip: Allow notifications to restore from the shade after hiding; disable battery restrictions to prevent the OS from disconnecting Accessibility.",
+                            "保活與恢復提示：允許通知權限後，臨時隱藏可從通知欄一鍵恢復；若被系統清後台導致無障礙中斷，建議開啟「自啟動」、省電設為「無限制」並在最近任務加鎖。"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp
+                    )
                 }
             }
         }

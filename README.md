@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dengxuezhao/TypeFree/releases/latest"><img src="https://img.shields.io/badge/Release-v4.0.6-10B981?style=flat-square&logo=github" alt="Release v4.0.6" /></a>
+  <a href="https://github.com/dengxuezhao/TypeFree/releases/latest"><img src="https://img.shields.io/badge/Release-v4.0.7-10B981?style=flat-square&logo=github" alt="Release v4.0.7" /></a>
   <img src="https://img.shields.io/badge/Engine-librime_1.17.0_+_Lua-0EA5E9?style=flat-square" alt="librime 1.17.0" />
   <img src="https://img.shields.io/badge/Local_AI-sherpa--onnx_+_llama.cpp-F59E0B?style=flat-square" alt="Local AI" />
   <img src="https://img.shields.io/badge/UI-简体中文_%7C_English_%7C_繁體中文-6366F1?style=flat-square" alt="Trilingual UI" />
@@ -51,7 +51,16 @@
 
 ---
 
-## 🆕 v4.0.6 核心升级亮点
+## 🆕 v4.0.7 核心升级亮点
+
+- **🎙️ 悬浮语音胶囊 2.0 交互重磅升级（纯开源底座同步包含）**
+  - 重构三固定窗口零漂移架构与屏幕绝对坐标 1:1 跟手拖动，支持**短按开关录音**与**长按按住说（≥280ms）松手即发**（向内/上滑不断触取消）、闲置 4 秒自动贴边半藏、第三方键盘弹出平滑避让、实时双行字幕、胶囊内快切模式与重复点击 `译·xx` 循环切换翻译语言、拖至底部靶区临时隐藏 + 独立通知栏一键恢复，以及上屏撤回 / 报错音频重试 / 未聚焦补插全链路。
+- **⚡ 剪贴板秒开性能重构与输入引擎稳定性修复**
+  - 剪贴板系统同步与持久化全面迁至后台 IO 线程，新增 512 条 LRU 智能提取缓存、后台预热与双层保活切换，大幅缩短打开延迟；修复切后台/锁屏返回后极少数设备 Compose Recomposer 冻结导致候选栏消失的问题，以及 Rime 冷启动重复部署、`词库` 页误显 `待部署` 与双拼布局标签同步问题。
+- **📊 跨端 12 秒实时双向统计与 WebDAV 按日分片 CRDT 同步（官方完整版）**
+  - 官方完整版新增 Android ↔ macOS / Windows 12 秒实时双向统计汇聚与 WebDAV `.tfsync` 按日分区 CRDT 每日统计同步，反复同步不覆盖、不翻倍。
+
+### 早期版本 v4.0.6 核心升级亮点
 
 - **📋 独立「剪贴板与常用语管家」二级页、九键 `/` 短语折叠展开与顶栏防挤压**
   - 「通用 → 剪贴板与常用语」新增独立二级管理页，统一管理常用语、`/xx` 编码快捷码、语音触发口令与剪贴板保留策略（旧版置顶剪贴记录自动无损迁移）；九键（T9）左侧标点栏首屏新增 `/` 引导键，支持按数字键自动折叠匹配字母短码（如敲 `/99` 直接匹配 `/yx`），配套 3D 独立侧栏键帽与中文标点视觉居中优化；修复键盘内剪贴板面板顶栏在小屏与多操作按钮下的挤压溢出问题。

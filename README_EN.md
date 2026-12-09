@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dengxuezhao/TypeFree/releases/latest"><img src="https://img.shields.io/badge/Release-v4.0.6-10B981?style=flat-square&logo=github" alt="Release v4.0.6" /></a>
+  <a href="https://github.com/dengxuezhao/TypeFree/releases/latest"><img src="https://img.shields.io/badge/Release-v4.0.7-10B981?style=flat-square&logo=github" alt="Release v4.0.7" /></a>
   <img src="https://img.shields.io/badge/Engine-librime_1.17.0_+_Lua-0EA5E9?style=flat-square" alt="librime 1.17.0" />
   <img src="https://img.shields.io/badge/Local_AI-sherpa--onnx_+_llama.cpp-F59E0B?style=flat-square" alt="Local AI" />
   <img src="https://img.shields.io/badge/UI-简体中文_%7C_English_%7C_繁體中文-6366F1?style=flat-square" alt="Trilingual UI" />
@@ -51,7 +51,16 @@ Most mobile keyboards force an unnecessary trade-off between **fast, private typ
 
 ---
 
-## 🆕 What's New in v4.0.6
+## 🆕 What's New in v4.0.7
+
+- **🎙️ Floating Voice Capsule 2.0 UX Overhaul (Included in Open-Source Core)**
+  - Rebuilt with a zero-drift 3-window architecture and screen-absolute 1:1 drag tracking; supports tap-to-toggle & hold-to-talk (≥280ms) with continuous slide-to-cancel, 4s auto edge half-dock, smooth third-party keyboard avoidance, live 2-line streaming subtitles, quick in-capsule mode/translate-language cycling, drag-to-bottom temporary hide with dedicated notification restore, plus 1-tap Undo, failed-audio Retry, and clipboard fallback Re-insert.
+- **⚡ Instant-Open Clipboard Refactor & IME/Rime Stability Fixes**
+  - Offloaded system clipboard sync & persistence to `Dispatchers.IO`, added a 512-entry LRU smart-extraction cache with background pre-warming and warm dual-layer panel switching; hardened `ComposeInputMethodService` against zombie `Recomposer` / candidate-strip freeze after lock/background transitions, made cold-start Rime deployment idempotent, and fixed `RimeBridge` readiness & Shuangpin layout sync.
+- **📊 Live 12s Cross-Device Stats & WebDAV Partitioned CRDT Stats Sync (Official Full Edition)**
+  - Official Full Edition adds 12-second incremental Android ↔ macOS / Windows stats aggregation across a 365-day window plus idempotent per-day CRDT WebDAV `.tfsync` daily stats syncing.
+
+### Earlier in v4.0.6
 
 - **📋 Dedicated "Clipboard &amp; Common Phrases Manager", T9 `/` Digit-Folded Snippets &amp; Top-Bar Overflow Fix**
   - Added a dedicated sub-screen under **General → Clipboard &amp; Phrases** unifying common phrases, `/xx` shortcut codes, voice triggers, and clipboard retention rules (automatically migrating legacy pinned clips); added `/` to the T9 left punctuation rail first screen with automatic digit-to-letter code folding (e.g., typing `/99` matches `/yx`), 3D tactile rail keycaps, and CJK punctuation optical centering; fixed top-bar button overflow in the in-keyboard clipboard panel on compact displays.

@@ -121,6 +121,10 @@ class RimeBridge : RimeSessionClient {
         val ok = runCatching { nativeSelectSchema(schemaId) }.getOrDefault(false)
         if (ok) {
             activeSchemaId = schemaId
+            isDeployed = true
+            if (wordCount == 0 && currentSharedDir.isNotEmpty()) {
+                wordCount = countDictionaryEntries(File(currentSharedDir))
+            }
         }
         return ok
     }

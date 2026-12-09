@@ -1,7 +1,6 @@
 package com.typefree.ime.ime
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,8 +9,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,8 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -51,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -88,10 +82,12 @@ import com.typefree.ime.ui.theme.LocalTypeFreeKeyboardPalette
 import com.typefree.ime.ui.theme.TypeFreeAmber
 import com.typefree.ime.ui.theme.TypeFreeEmerald
 import com.typefree.ime.ui.theme.TypeFreeRose
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -121,16 +117,27 @@ fun ClipboardKeyboardPanel(
     onHideKeyboard: () -> Unit,
     onInsertSpace: () -> Unit,
     onBackspace: () -> Unit,
+    isVisible: Boolean = true,
     hidePinnedInAll: Boolean = false,
     bottomSymbols: List<String> = ClipboardBottomSymbols.DEFAULT_SYMBOLS,
     commonPhrases: List<SnippetEntry> = emptyList(),
     onAction: (ImeUiAction) -> Unit = {}
 ) {
     val palette = LocalTypeFreeKeyboardPalette.current
+    val appLang = LocalAppLanguage.current
     var activeTab by remember { mutableStateOf(ClipboardFilterTab.ALL) }
     var confirmClearArmed by remember { mutableStateOf(false) }
     var bigBangEntry by remember { mutableStateOf<ClipboardEntry?>(null) }
     var isCustomizingSymbols by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isVisible) {
+        if (!isVisible) {
+            confirmClearArmed = false
+            bigBangEntry = null
+            isCustomizingSymbols = false
+            activeTab = ClipboardFilterTab.ALL
+        }
+    }
     val effectiveSymbols = remember(bottomSymbols) {
         ClipboardBottomSymbols.sanitizeList(bottomSymbols)
     }
@@ -143,17 +150,39 @@ fun ClipboardKeyboardPanel(
     }
     val pinnedCount = activePhrases.size
     val unpinnedCount = remember(items) { items.count { !it.isPinned } }
-    val smartCount = remember(items) {
-        items.count { ClipboardSmartExtractor.extractPrimary(it.text) != null }
+    val cachedSmartCount = remember(items, appLang) {
+        ClipboardSmartExtractor.peekCachedSmartCount(items, appLang)
     }
-    val filteredItems = remember(items, activeTab, hidePinnedInAll, savedPhraseTexts) {
-        val marked = items.map { item ->
-            item.copy(isPinned = item.isPinned || item.text.trim() in savedPhraseTexts)
+    var asyncSmartCount by remember(items, appLang) {
+        mutableStateOf(cachedSmartCount ?: ClipboardSmartExtractor.peekPartialCachedSmartCount(items, appLang))
+    }
+    LaunchedEffect(items, appLang, cachedSmartCount) {
+        if (cachedSmartCount == null && items.isNotEmpty()) {
+            val computed = withContext(Dispatchers.Default) {
+                ClipboardSmartExtractor.countSmartItems(items, appLang)
+            }
+            asyncSmartCount = computed
         }
-        when (activeTab) {
-            ClipboardFilterTab.ALL -> if (hidePinnedInAll) marked.filterNot { it.isPinned } else marked
-            ClipboardFilterTab.PINNED -> emptyList()
-            ClipboardFilterTab.SMART -> ClipboardSmartExtractor.filterItems(marked, ClipboardFilterTab.SMART, false)
+    }
+    val smartCount = cachedSmartCount ?: asyncSmartCount
+
+    val filteredItems = remember(items, activeTab, hidePinnedInAll, savedPhraseTexts, appLang) {
+        if (activeTab == ClipboardFilterTab.PINNED) {
+            emptyList()
+        } else {
+            val marked = if (savedPhraseTexts.isEmpty()) {
+                items
+            } else {
+                items.map { item ->
+                    if (item.isPinned || item.text.trim() !in savedPhraseTexts) item
+                    else item.copy(isPinned = true)
+                }
+            }
+            when (activeTab) {
+                ClipboardFilterTab.ALL -> if (hidePinnedInAll) marked.filterNot { it.isPinned } else marked
+                ClipboardFilterTab.PINNED -> emptyList()
+                ClipboardFilterTab.SMART -> ClipboardSmartExtractor.filterItems(marked, ClipboardFilterTab.SMART, false, appLang)
+            }
         }
     }
 
@@ -527,7 +556,7 @@ fun ClipboardKeyboardPanel(
                             }
                         )
                     } else {
-                        val nowMs = remember(activePhrases) { System.currentTimeMillis() }
+                        val nowMs = remember(activePhrases, isVisible) { System.currentTimeMillis() }
                         val canReorder = activePhrases.size > 1
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
@@ -636,7 +665,7 @@ fun ClipboardKeyboardPanel(
                 }
 
                 else -> {
-                    val nowMs = remember(filteredItems) { System.currentTimeMillis() }
+                    val nowMs = remember(filteredItems, isVisible) { System.currentTimeMillis() }
                     val canReorderPinned = activeTab == ClipboardFilterTab.PINNED && filteredItems.size > 1
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
@@ -755,6 +784,12 @@ fun ClipboardKeyboardPanel(
     }
 }
 
+private class SymbolStripLayoutCache {
+    var stripLeftInWindowPx: Float = 0f
+    var stripWidthPx: Int = 0
+    val cellCenterInWindowPx: HashMap<Int, Float> = HashMap(24)
+}
+
 @Composable
 private fun ClipboardScrollableSlideSymbolStrip(
     symbols: List<String>,
@@ -768,9 +803,9 @@ private fun ClipboardScrollableSlideSymbolStrip(
     val latestSymbols by rememberUpdatedState(symbols)
     val latestCommit by rememberUpdatedState(onCommitSymbol)
 
-    var stripLeftInWindowPx by remember { mutableFloatStateOf(0f) }
-    var stripWidthPx by remember { mutableIntStateOf(0) }
-    val cellCenterInWindowPx = remember { mutableStateMapOf<Int, Float>() }
+    // Non-snapshot layout cache so onGloballyPositioned during frame 1 never triggers
+    // a redundant frame-2 recomposition/relayout across all symbol cells.
+    val layoutCache = remember { SymbolStripLayoutCache() }
     var slideSelectedIndex by remember { mutableStateOf<Int?>(null) }
     var slidePreviewCenterXPx by remember { mutableFloatStateOf(0f) }
 
@@ -780,7 +815,7 @@ private fun ClipboardScrollableSlideSymbolStrip(
         var bestIdx = 0
         var bestDist = Float.MAX_VALUE
         for (i in 0 until count) {
-            val cx = cellCenterInWindowPx[i] ?: continue
+            val cx = layoutCache.cellCenterInWindowPx[i] ?: continue
             val dist = abs(fingerWindowXPx - cx)
             if (dist < bestDist) {
                 bestDist = dist
@@ -798,8 +833,8 @@ private fun ClipboardScrollableSlideSymbolStrip(
     Box(
         modifier = modifier
             .onGloballyPositioned { coords ->
-                stripLeftInWindowPx = coords.positionInWindow().x
-                stripWidthPx = coords.size.width
+                layoutCache.stripLeftInWindowPx = coords.positionInWindow().x
+                layoutCache.stripWidthPx = coords.size.width
             }
             .pointerInput(symbols) {
                 val slop = viewConfiguration.touchSlop
@@ -832,15 +867,15 @@ private fun ClipboardScrollableSlideSymbolStrip(
 
                         // Hold >= 170ms -> Enter Slide-Select scrub mode!
                         var fingerLocalX = startPos.x
-                        var activeIdx = resolveNearestSymbolIndex(stripLeftInWindowPx + fingerLocalX)
+                        var activeIdx = resolveNearestSymbolIndex(layoutCache.stripLeftInWindowPx + fingerLocalX)
                         if (activeIdx < 0) return@awaitEachGesture
                         slideSelectedIndex = activeIdx
-                        slidePreviewCenterXPx = (cellCenterInWindowPx[activeIdx] ?: (stripLeftInWindowPx + fingerLocalX)) - stripLeftInWindowPx
+                        slidePreviewCenterXPx = (layoutCache.cellCenterInWindowPx[activeIdx] ?: (layoutCache.stripLeftInWindowPx + fingerLocalX)) - layoutCache.stripLeftInWindowPx
                         runCatching { hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 
                         val autoScrollJob = launch {
                             while (isActive) {
-                                val w = stripWidthPx
+                                val w = layoutCache.stripWidthPx
                                 if (w > 0) {
                                     val delta = when {
                                         fingerLocalX < edgeZonePx && scrollState.value > 0 -> -edgeStepPx
@@ -849,13 +884,13 @@ private fun ClipboardScrollableSlideSymbolStrip(
                                     }
                                     if (delta != 0f) {
                                         scrollState.scrollBy(delta)
-                                        val nextIdx = resolveNearestSymbolIndex(stripLeftInWindowPx + fingerLocalX)
+                                        val nextIdx = resolveNearestSymbolIndex(layoutCache.stripLeftInWindowPx + fingerLocalX)
                                         if (nextIdx >= 0 && nextIdx != activeIdx) {
                                             activeIdx = nextIdx
                                             slideSelectedIndex = nextIdx
                                             runCatching { hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                                         }
-                                        slidePreviewCenterXPx = (cellCenterInWindowPx[activeIdx] ?: (stripLeftInWindowPx + fingerLocalX)) - stripLeftInWindowPx
+                                        slidePreviewCenterXPx = (layoutCache.cellCenterInWindowPx[activeIdx] ?: (layoutCache.stripLeftInWindowPx + fingerLocalX)) - layoutCache.stripLeftInWindowPx
                                     }
                                 }
                                 delay(24L)
@@ -876,13 +911,13 @@ private fun ClipboardScrollableSlideSymbolStrip(
                                     cancelled = true
                                 } else {
                                     cancelled = false
-                                    val nextIdx = resolveNearestSymbolIndex(stripLeftInWindowPx + fingerLocalX)
+                                    val nextIdx = resolveNearestSymbolIndex(layoutCache.stripLeftInWindowPx + fingerLocalX)
                                     if (nextIdx >= 0 && nextIdx != activeIdx) {
                                         activeIdx = nextIdx
                                         slideSelectedIndex = nextIdx
                                         runCatching { hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
                                     }
-                                    slidePreviewCenterXPx = (cellCenterInWindowPx[activeIdx] ?: (stripLeftInWindowPx + fingerLocalX)) - stripLeftInWindowPx
+                                    slidePreviewCenterXPx = (layoutCache.cellCenterInWindowPx[activeIdx] ?: (layoutCache.stripLeftInWindowPx + fingerLocalX)) - layoutCache.stripLeftInWindowPx
                                 }
                             }
                         } finally {
@@ -912,7 +947,7 @@ private fun ClipboardScrollableSlideSymbolStrip(
                         .widthIn(min = 32.dp)
                         .fillMaxHeight()
                         .onGloballyPositioned { coords ->
-                            cellCenterInWindowPx[idx] = coords.positionInWindow().x + coords.size.width / 2f
+                            layoutCache.cellCenterInWindowPx[idx] = coords.positionInWindow().x + coords.size.width / 2f
                         }
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (isSlideActive) TypeFreeEmerald else palette.keyCapBg)
@@ -941,7 +976,7 @@ private fun ClipboardScrollableSlideSymbolStrip(
         if (activeSlideIdx != null && activeSlideIdx in symbols.indices) {
             val previewLabel = ClipboardBottomSymbols.displayLabel(symbols[activeSlideIdx])
             val clampedLeftPx = (slidePreviewCenterXPx.roundToInt() - previewWidthPx / 2)
-                .coerceIn(0, (stripWidthPx - previewWidthPx).coerceAtLeast(0))
+                .coerceIn(0, (layoutCache.stripWidthPx - previewWidthPx).coerceAtLeast(0))
             Box(
                 modifier = Modifier
                     .offset { IntOffset(clampedLeftPx, previewOffsetY) }
@@ -1654,32 +1689,24 @@ private fun ClipboardItemCard(
 ) {
     val palette = LocalTypeFreeKeyboardPalette.current
     val appLang = LocalAppLanguage.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.975f else 1f,
-        animationSpec = tween(90),
-        label = "clipCardScale"
-    )
 
-    val allExtractions = remember(entry.text) {
-        ClipboardSmartExtractor.extractAll(entry.text)
+    val allExtractions = remember(entry.text, appLang) {
+        ClipboardSmartExtractor.extractAll(entry.text, appLang)
     }
     val smartChips = remember(entry.text, allExtractions) {
-        allExtractions.filter { it.extractedValue != entry.text.trim() }
+        if (allExtractions.isEmpty()) emptyList()
+        else {
+            val trimmedText = entry.text.trim()
+            allExtractions.filter { it.extractedValue != trimmedText }
+        }
     }
     val primarySmart = allExtractions.firstOrNull()
     val showSeparateSmartChip = smartChips.isNotEmpty()
-    val displayTime = remember(entry.timestamp, nowMs) {
-        ClipboardSmartExtractor.formatRelativeTime(entry.timestamp, nowMs)
+    val displayTime = remember(entry.timestamp, nowMs, appLang) {
+        ClipboardSmartExtractor.formatRelativeTime(entry.timestamp, nowMs, appLang)
     }
     val normalizedBody = remember(entry.text) {
-        entry.text
-            .trim()
-            .lines()
-            .map { it.trimEnd() }
-            .filter { it.isNotEmpty() }
-            .joinToString("\n")
+        ClipboardSmartExtractor.formatCardBodyPreview(entry.text)
     }
 
     val cardBorderColor = when {
@@ -1695,15 +1722,10 @@ private fun ClipboardItemCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .scale(scale)
             .clip(RoundedCornerShape(12.dp))
             .background(cardBgColor)
             .border(1.dp, cardBorderColor, RoundedCornerShape(12.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onPasteFull
-            )
+            .clickable(onClick = onPasteFull)
             .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {

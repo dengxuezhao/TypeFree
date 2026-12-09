@@ -37,16 +37,31 @@ class TypeFreeAccessibilityService : AccessibilityService() {
     @Volatile
     private var lastSyncedBubbleImeEnabled: Boolean? = null
 
+    private data class BubbleUndoRecord(
+        val fingerprint: InputTargetFingerprint,
+        val insertedText: String,
+        val previousFullText: String?,
+        val insertStart: Int,
+        val insertEnd: Int,
+        val usedAicCommit: Boolean,
+        val insertedAtMs: Long
+    )
+
+    @Volatile
+    private var lastBubbleUndoRecord: BubbleUndoRecord? = null
+
     private val scanLock = Any()
     private var scanThread: HandlerThread? = null
     private var scanHandler: Handler? = null
     private var pendingAllowMultiWindowScan: Boolean = false
     private var pendingDebounceFirstQueuedAtMs: Long = 0L
+    private var pendingScheduledRunAtMs: Long = 0L
     private val pendingScanRunnable = Runnable {
         val allowMulti = synchronized(scanLock) {
             val flag = pendingAllowMultiWindowScan
             pendingAllowMultiWindowScan = false
             pendingDebounceFirstQueuedAtMs = 0L
+            pendingScheduledRunAtMs = 0L
             flag
         }
         refreshFocusedInputState(allowMultiWindowScan = allowMulti)
@@ -77,6 +92,7 @@ class TypeFreeAccessibilityService : AccessibilityService() {
             val nowMs = SystemClock.uptimeMillis()
             if (clampedDelay == 0L) {
                 pendingDebounceFirstQueuedAtMs = 0L
+                pendingScheduledRunAtMs = 0L
                 handler.removeCallbacks(pendingScanRunnable)
                 handler.post(pendingScanRunnable)
                 return
@@ -85,16 +101,23 @@ class TypeFreeAccessibilityService : AccessibilityService() {
                 pendingDebounceFirstQueuedAtMs = nowMs
             }
             val elapsedSinceFirst = (nowMs - pendingDebounceFirstQueuedAtMs).coerceAtLeast(0L)
-            val effectiveDelay = if (elapsedSinceFirst >= MAX_DEBOUNCE_WAIT_MS) {
+            var effectiveDelay = if (elapsedSinceFirst >= MAX_DEBOUNCE_WAIT_MS) {
                 0L
             } else {
                 minOf(clampedDelay, MAX_DEBOUNCE_WAIT_MS - elapsedSinceFirst)
             }
+            // Never let a slower content-change debounce (220ms) push back an already-armed
+            // fast window/IME change scan (80ms), so keyboard avoidance stays responsive.
+            if (pendingScheduledRunAtMs > nowMs && nowMs + effectiveDelay > pendingScheduledRunAtMs) {
+                effectiveDelay = (pendingScheduledRunAtMs - nowMs).coerceAtLeast(0L)
+            }
             handler.removeCallbacks(pendingScanRunnable)
             if (effectiveDelay == 0L) {
                 pendingDebounceFirstQueuedAtMs = 0L
+                pendingScheduledRunAtMs = 0L
                 handler.post(pendingScanRunnable)
             } else {
+                pendingScheduledRunAtMs = nowMs + effectiveDelay
                 handler.postDelayed(pendingScanRunnable, effectiveDelay)
             }
         }
@@ -141,6 +164,20 @@ class TypeFreeAccessibilityService : AccessibilityService() {
                 cont.invokeOnCancellation { handler.removeCallbacks(task) }
             }
         } ?: BubbleInsertOutcome.COPIED_FALLBACK
+    }
+
+    suspend fun undoLastBubbleInsertionAsync(): Boolean {
+        val handler = ensureScanHandler() ?: return false
+        return withTimeoutOrNull(1_200L) {
+            suspendCancellableCoroutine { cont ->
+                val task = Runnable {
+                    val undone = runCatching { undoLastBubbleInsertion() }.getOrDefault(false)
+                    if (cont.isActive) cont.resume(undone)
+                }
+                handler.post(task)
+                cont.invokeOnCancellation { handler.removeCallbacks(task) }
+            }
+        } ?: false
     }
 
     override fun onServiceConnected() {
@@ -238,6 +275,7 @@ class TypeFreeAccessibilityService : AccessibilityService() {
             scanThread = null
             pendingAllowMultiWindowScan = false
             pendingDebounceFirstQueuedAtMs = 0L
+            pendingScheduledRunAtMs = 0L
         }
         if (activeInstance === this) {
             activeInstance = null
@@ -413,10 +451,33 @@ class TypeFreeAccessibilityService : AccessibilityService() {
         )
     }
 
+    private fun detectVisibleImeTopPx(): Int {
+        return try {
+            val (_, screenH) = resolveDisplaySizePx()
+            if (screenH <= 0) return 0
+            val windowList = windows ?: return 0
+            val rect = Rect()
+            var highestTop = 0
+            for (win in windowList) {
+                if (win.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
+                win.getBoundsInScreen(rect)
+                if (rect.height() >= 120 && rect.top in 1 until (screenH - 80)) {
+                    if (highestTop == 0 || rect.top < highestTop) {
+                        highestTop = rect.top
+                    }
+                }
+            }
+            highestTop
+        } catch (_: Exception) {
+            0
+        }
+    }
+
     private fun buildSnapshotFromNode(
         node: AccessibilityNodeInfo,
         targetKind: BubbleTargetKind,
-        isPassword: Boolean
+        isPassword: Boolean,
+        imeTopPx: Int = 0
     ): FocusedInputSnapshot {
         val pkg = node.packageName?.toString().orEmpty()
         val inputType = node.inputType
@@ -431,7 +492,8 @@ class TypeFreeAccessibilityService : AccessibilityService() {
                 packageName = pkg,
                 inputType = inputType,
                 selectedText = "",
-                surroundingBeforeCursor = ""
+                surroundingBeforeCursor = "",
+                imeTopPx = imeTopPx
             )
         }
 
@@ -468,18 +530,21 @@ class TypeFreeAccessibilityService : AccessibilityService() {
             packageName = pkg,
             inputType = inputType,
             selectedText = selected,
-            surroundingBeforeCursor = beforeCursor
+            surroundingBeforeCursor = beforeCursor,
+            imeTopPx = imeTopPx
         )
     }
 
     fun refreshFocusedInputState(allowMultiWindowScan: Boolean = true): FocusedInputSnapshot {
+        val visibleImeTopPx = detectVisibleImeTopPx()
         val focusedNode = findFocusedEditableNode(allowMultiWindowScan = allowMultiWindowScan)
         if (focusedNode != null) {
             val isPassword = isPasswordNode(focusedNode, focusedNode.inputType)
             val snap = buildSnapshotFromNode(
                 node = focusedNode,
                 targetKind = BubbleTargetKind.FOCUSED,
-                isPassword = isPassword
+                isPassword = isPassword,
+                imeTopPx = visibleImeTopPx
             )
             TypeFreeBubbleController.updateFocusedInput(snap)
             return snap
@@ -489,7 +554,13 @@ class TypeFreeAccessibilityService : AccessibilityService() {
         // active window temporarily points to our own floating overlay or a third-party IME window.
         val activeRoot = runCatching { rootInActiveWindow }.getOrNull()
         if (!allowMultiWindowScan && isSelfOrImeRoot(activeRoot)) {
-            return TypeFreeBubbleController.focusedInput.value
+            val prev = TypeFreeBubbleController.focusedInput.value
+            if (prev.imeTopPx != visibleImeTopPx) {
+                val updated = prev.copy(imeTopPx = visibleImeTopPx)
+                TypeFreeBubbleController.updateFocusedInput(updated)
+                return updated
+            }
+            return prev
         }
 
         val repo = runCatching { TypeFreeApp.instance.repository }.getOrNull()
@@ -501,7 +572,8 @@ class TypeFreeAccessibilityService : AccessibilityService() {
                 val blocked = FocusedInputSnapshot(
                     hasEditableFocus = false,
                     targetKind = BubbleTargetKind.NONE,
-                    isSensitivePassword = true
+                    isSensitivePassword = true,
+                    imeTopPx = visibleImeTopPx
                 )
                 TypeFreeBubbleController.updateFocusedInput(blocked)
                 return blocked
@@ -511,7 +583,8 @@ class TypeFreeAccessibilityService : AccessibilityService() {
                 val snap = buildSnapshotFromNode(
                     node = inferred.node,
                     targetKind = BubbleTargetKind.INFERRED,
-                    isPassword = false
+                    isPassword = false,
+                    imeTopPx = visibleImeTopPx
                 )
                 TypeFreeBubbleController.updateFocusedInput(snap)
                 return snap
@@ -520,7 +593,8 @@ class TypeFreeAccessibilityService : AccessibilityService() {
 
         val empty = FocusedInputSnapshot(
             hasEditableFocus = false,
-            targetKind = BubbleTargetKind.NONE
+            targetKind = BubbleTargetKind.NONE,
+            imeTopPx = visibleImeTopPx
         )
         TypeFreeBubbleController.updateFocusedInput(empty)
         return empty
@@ -603,12 +677,27 @@ class TypeFreeAccessibilityService : AccessibilityService() {
                 copyToClipboard(polishedText)
                 return BubbleInsertOutcome.TARGET_MISMATCH_COPIED
             }
+            val preText = readActualNodeText(focusedNode)
+            val preSelStart = focusedNode.textSelectionStart
+            val preSelEnd = focusedNode.textSelectionEnd
+            val safePreStart = if (preSelStart >= 0 && preSelEnd >= 0) minOf(preSelStart, preSelEnd).coerceIn(0, preText.length) else preText.length
+            val safePreEnd = if (preSelStart >= 0 && preSelEnd >= 0) maxOf(preSelStart, preSelEnd).coerceIn(safePreStart, preText.length) else preText.length
+
             // Channel 1: Android 13+ (API 33+) AccessibilityInputConnection (exact cursor insertion!)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 try {
                     val aic = inputMethod?.currentInputConnection
                     if (aic != null) {
                         aic.commitText(polishedText, 1, null)
+                        lastBubbleUndoRecord = BubbleUndoRecord(
+                            fingerprint = currentFp,
+                            insertedText = polishedText,
+                            previousFullText = preText,
+                            insertStart = safePreStart,
+                            insertEnd = safePreEnd,
+                            usedAicCommit = true,
+                            insertedAtMs = System.currentTimeMillis()
+                        )
                         refreshFocusedInputState()
                         return BubbleInsertOutcome.INSERTED
                     }
@@ -618,6 +707,15 @@ class TypeFreeAccessibilityService : AccessibilityService() {
 
             // Channel 2: AccessibilityNodeInfo ACTION_SET_TEXT splicing at selection/cursor
             if (trySetTextOnNode(focusedNode, polishedText)) {
+                lastBubbleUndoRecord = BubbleUndoRecord(
+                    fingerprint = currentFp,
+                    insertedText = polishedText,
+                    previousFullText = preText,
+                    insertStart = safePreStart,
+                    insertEnd = safePreEnd,
+                    usedAicCommit = false,
+                    insertedAtMs = System.currentTimeMillis()
+                )
                 refreshFocusedInputState()
                 return BubbleInsertOutcome.INSERTED
             }
@@ -626,6 +724,15 @@ class TypeFreeAccessibilityService : AccessibilityService() {
             copyToClipboard(polishedText)
             try {
                 if (focusedNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
+                    lastBubbleUndoRecord = BubbleUndoRecord(
+                        fingerprint = currentFp,
+                        insertedText = polishedText,
+                        previousFullText = preText,
+                        insertStart = safePreStart,
+                        insertEnd = safePreEnd,
+                        usedAicCommit = false,
+                        insertedAtMs = System.currentTimeMillis()
+                    )
                     refreshFocusedInputState()
                     return BubbleInsertOutcome.INSERTED
                 }
@@ -655,21 +762,136 @@ class TypeFreeAccessibilityService : AccessibilityService() {
             return BubbleInsertOutcome.TARGET_MISMATCH_COPIED
         }
 
+        val preInferredText = readActualNodeText(inferred.node)
+        val preInferredSelStart = inferred.node.textSelectionStart
+        val preInferredSelEnd = inferred.node.textSelectionEnd
+        val safeInfStart = if (preInferredSelStart >= 0 && preInferredSelEnd >= 0) minOf(preInferredSelStart, preInferredSelEnd).coerceIn(0, preInferredText.length) else preInferredText.length
+        val safeInfEnd = if (preInferredSelStart >= 0 && preInferredSelEnd >= 0) maxOf(preInferredSelStart, preInferredSelEnd).coerceIn(safeInfStart, preInferredText.length) else preInferredText.length
+
         // Direct ACTION_SET_TEXT (preserving existing draft & stripping hint) without calling
         // silent ACTION_FOCUS so we never pop up the soft keyboard and hide the bubble.
         if (trySetTextOnNode(inferred.node, polishedText)) {
+            lastBubbleUndoRecord = BubbleUndoRecord(
+                fingerprint = currentFp,
+                insertedText = polishedText,
+                previousFullText = preInferredText,
+                insertStart = safeInfStart,
+                insertEnd = safeInfEnd,
+                usedAicCommit = false,
+                insertedAtMs = System.currentTimeMillis()
+            )
             refreshFocusedInputState()
             return BubbleInsertOutcome.INSERTED
         }
         copyToClipboard(polishedText)
         try {
             if (inferred.node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
+                lastBubbleUndoRecord = BubbleUndoRecord(
+                    fingerprint = currentFp,
+                    insertedText = polishedText,
+                    previousFullText = preInferredText,
+                    insertStart = safeInfStart,
+                    insertEnd = safeInfEnd,
+                    usedAicCommit = false,
+                    insertedAtMs = System.currentTimeMillis()
+                )
                 refreshFocusedInputState()
                 return BubbleInsertOutcome.INSERTED
             }
         } catch (_: Exception) {
         }
         return BubbleInsertOutcome.COPIED_FALLBACK
+    }
+
+    private fun undoLastBubbleInsertion(): Boolean {
+        val record = lastBubbleUndoRecord ?: return false
+        if (System.currentTimeMillis() - record.insertedAtMs > BubbleInteractionPolicy.UNDO_WINDOW_MS) {
+            lastBubbleUndoRecord = null
+            return false
+        }
+        val targetNode = findFocusedEditableNode()
+            ?: scanUnfocusedEditableTarget(allowMultiWindowScan = true).selectedTarget?.node
+            ?: run {
+                ImeDiagnosticLogger.record("BUBBLE", "undo_fail", "reason=no_target")
+                return false
+            }
+        runCatching { targetNode.refresh() }
+        if (isPasswordNode(targetNode, targetNode.inputType)) return false
+        val currentFp = buildFingerprintFromNode(targetNode)
+        if (!currentFp.matchesForUndo(record.fingerprint)) {
+            ImeDiagnosticLogger.record(
+                "BUBBLE",
+                "undo_fail",
+                "reason=fp_mismatch curPkg=${currentFp.packageName} recPkg=${record.fingerprint.packageName} curId=${currentFp.viewIdResourceName} recId=${record.fingerprint.viewIdResourceName}"
+            )
+            return false
+        }
+
+        fun tryUndoViaAic(): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+            return try {
+                val aic = inputMethod?.currentInputConnection ?: return false
+                val reqLen = (record.insertedText.length + 8).coerceAtLeast(1)
+                val surrounding = aic.getSurroundingText(reqLen, 0, 0)
+                val before = surrounding?.let { s ->
+                    val end = s.selectionStart.coerceIn(0, s.text.length)
+                    s.text.subSequence(0, end).toString()
+                }
+                if (before != null && before.endsWith(record.insertedText)) {
+                    aic.deleteSurroundingText(record.insertedText.length, 0)
+                    lastBubbleUndoRecord = null
+                    refreshFocusedInputState()
+                    true
+                } else {
+                    false
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        if (record.usedAicCommit && tryUndoViaAic()) {
+            return true
+        }
+
+        val currentText = readActualNodeText(targetNode)
+        val restored = BubbleInteractionPolicy.computeUndoRestoredText(
+            currentText = currentText,
+            insertedText = record.insertedText,
+            previousFullText = record.previousFullText,
+            insertStart = record.insertStart,
+            insertEnd = record.insertEnd
+        )
+        if (restored == null) {
+            if (!record.usedAicCommit && tryUndoViaAic()) {
+                return true
+            }
+            ImeDiagnosticLogger.record(
+                "BUBBLE",
+                "undo_fail",
+                "reason=text_mismatch curLen=${currentText.length} insLen=${record.insertedText.length}"
+            )
+            return false
+        }
+
+        val setArgs = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, restored)
+        }
+        if (targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs)) {
+            val selArgs = Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, record.insertStart.coerceIn(0, restored.length))
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, record.insertEnd.coerceIn(0, restored.length))
+            }
+            runCatching { targetNode.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs) }
+            lastBubbleUndoRecord = null
+            refreshFocusedInputState()
+            return true
+        }
+        if (!record.usedAicCommit && tryUndoViaAic()) {
+            return true
+        }
+        ImeDiagnosticLogger.record("BUBBLE", "undo_fail", "reason=set_text_failed restoredLen=${restored.length}")
+        return false
     }
 
     private fun findFocusedEditableNode(allowMultiWindowScan: Boolean = true): AccessibilityNodeInfo? {
