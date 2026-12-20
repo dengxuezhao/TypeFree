@@ -13,12 +13,13 @@
    - **「项目维护者」**：指 TypeFree 项目的原始著作权人及官方维护者（邓雪昭，GitHub: `dengxuezhao`）。
    - **「贡献」**：指您有意提交给本项目以供纳入的任何原创作品，或对本项目现有作品所作的任何修改与增补（包括但不限于源代码、配置、脚本、文档、测试与设计资源）。
 
-2. **著作权与跨平台再许可授权**
+2. **著作权许可（含计算机软件著作权）与跨平台再许可**
    - 您保留对您所提交贡献的原始著作权。
    - 您授予项目维护者及其**继受人、受让人与关联方（successors, assigns, and affiliates）**一项**永久的、全球范围的、非排他的、免版税的、不可撤销的著作权许可**，允许其以任何形式复制、修改、制作衍生作品、公开展示、公开演出、**再许可（包括在 GNU GPLv3 之外，采用商业闭源协议或在 Apple App Store 等应用商店分发）**以及分发您的贡献及其衍生作品。
    - 在适用法律允许的最大范围内，您同意不对项目维护者及其被许可方行使可能妨碍上述授权使用的著作人身权（包括但不限于修改权、保护作品完整权等）。
 
-3. **专利许可**
+3. **专利许可（独立于第 2 条著作权许可）**
+   - 本条仅适用于下述专利权利要求，不替代第 2 条的著作权许可。若不存在符合下述条件的专利权利要求，本条不产生额外的授权。
    - 您授予项目维护者及其继受人、受让人、关联方以及通过其获取本软件的接收方一项永久的、全球范围的、非排他的、免版税的、不可撤销的专利许可，覆盖因您的贡献本身或其与本项目的结合而必然侵犯的、您当前或未来拥有许可权的专利权利要求。
 
 4. **原创性、第三方作品与 Copyleft 隔离承诺**
@@ -26,9 +27,9 @@
    - 您声明您的每一项贡献均为您的原创作品。**严禁未经项目维护者事先书面同意，向本项目提交任何受第三方 GPL / LGPL / AGPL / CC BY-SA 等传染性（copyleft）许可约束的代码或数据，亦不得提交任何专有商业码表、闭源词库或受非商用/禁止演绎限制（如 CC BY-NC / CC BY-ND）的第三方内容。**
    - 若某项提交中确需包含您拥有合法提交权但非您原创的第三方宽松许可作品，您必须在提交说明及对应文件头中清晰标明其出处、作者及许可证，以便项目维护者独立评估是否接纳。
 
-5. **变更告知与无担保免责**
+5. **变更告知与无担保声明**
    - 若您后续发现与上述声明相冲突的任何事实或权利瑕疵，您同意尽快书面通知项目维护者。
-   - 除非适用法律要求或书面另行约定，您按「现状（AS IS）」提供贡献，不附带任何明示或暗示的担保。
+   - 除非适用法律要求或书面另行约定，您按「原样（AS IS）」提供贡献，不附带任何明示或暗示的担保。
 
 6. **一般条款与签署方式**
    - **可分割性**：若本协议任一条款被认定为无效或不可执行，其余条款仍保持完全有效。
@@ -40,6 +41,8 @@
 
 ## English Version
 
+> This Agreement applies to `dengxuezhao/TypeFree` and its officially affiliated repositories. Submitting a pull request, patch, document or resource to the Project and completing the signing process creates a binding license agreement between You and the Project Maintainer.
+
 Thank you for your interest in contributing to **TypeFree**. To clarify the intellectual property rights granted with Contributions and to enable the Project Maintainer to distribute TypeFree compliantly across platforms (including GNU GPLv3 open-source releases as well as proprietary/commercial and Apple App Store distributions), please review and sign the following terms:
 
 1. **Definitions**
@@ -47,16 +50,17 @@ Thank you for your interest in contributing to **TypeFree**. To clarify the inte
    - **"Project Maintainer"** means the original copyright holder and official maintainer of TypeFree (Deng Xuezhao, GitHub: `dengxuezhao`).
    - **"Contribution"** means any original work of authorship, including any modifications or additions to an existing work, intentionally submitted by You for inclusion in the Project.
 
-2. **Grant of Copyright License, Sublicensing & Moral Rights**
+2. **Copyright License (Including Software Copyright), Cross-Platform Sublicensing & Moral Rights**
    - You retain copyright ownership of Your Contributions.
    - You hereby grant to the Project Maintainer and its **successors, assigns, and affiliates** a **perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license** to reproduce, prepare derivative works of, publicly display, publicly perform, **sublicense (including under proprietary/commercial licenses and Apple App Store terms in addition to GNU GPLv3)**, and distribute Your Contributions and such derivative works.
    - To the fullest extent permitted by applicable law, You agree not to assert any moral rights against the Project Maintainer or its licensees in a manner that would interfere with the exercise of the rights granted herein.
 
-3. **Grant of Patent License**
-   - You hereby grant to the Project Maintainer, its successors, assigns, affiliates, and recipients of software distributed by them a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable patent license under patent claims licensable by You that are necessarily infringed by Your Contribution alone or in combination with the Project.
+3. **Patent License (Separate from the Copyright License in Section 2)**
+   - This section applies only to the patent claims described below. It does not replace the copyright license in Section 2. If there are no such claims, this section grants no additional rights.
+   - You hereby grant to the Project Maintainer, its successors, assigns, affiliates, and recipients of software distributed by them a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable patent license under patent claims that You now or in the future have the right to license and that are necessarily infringed by Your Contribution alone or in combination with the Project.
 
 4. **Originality, Third-Party Works & Copyleft Isolation**
-   - You represent that You are legally entitled to grant the above licenses, and if Your employer has rights to intellectual property You create, You have received permission or a waiver from Your employer.
+   - You represent that You are legally entitled to grant the above licenses, and if Your employer has rights to intellectual property You create, You have received written permission or a written waiver from Your employer.
    - You represent that each Contribution is Your original creation. **You must NOT submit any third-party copyleft-licensed code or data (such as GPL, LGPL, AGPL, or CC BY-SA) without prior written consent from the Project Maintainer, nor any proprietary input-method tables/dictionaries or non-commercial/no-derivatives datasets (e.g., CC BY-NC / CC BY-ND).**
    - Should You wish to submit any third-party permissively licensed work that is not Your original creation, You must clearly identify its origin, author, and license details separately in the submission and file headers.
 
