@@ -963,9 +963,7 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
             clipboardManager?.removePrimaryClipChangedListener(primaryClipListener)
         }
         if (::audioRecorder.isInitialized) {
-            serviceScope.launch {
-                audioRecorder.cancelRecording()
-            }
+            audioRecorder.cancelOnServiceDestroy(serviceScope)
         }
         serviceScope.cancel()
         super.onDestroy()

@@ -299,7 +299,7 @@ class TypeFreeBubbleService :
         feedbackResetJob?.cancel()
         idleHalfDockJob?.cancel()
         if (::audioRecorder.isInitialized) {
-            serviceScope.launch { audioRecorder.cancelRecording() }
+            audioRecorder.cancelOnServiceDestroy(serviceScope)
         }
         detachOverlayWindow()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
