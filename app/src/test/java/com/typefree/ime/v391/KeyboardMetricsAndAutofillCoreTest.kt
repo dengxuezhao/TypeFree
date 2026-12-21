@@ -26,6 +26,7 @@ import com.typefree.ime.ime.autofill.InlineSuggestionSource
 import com.typefree.ime.ime.autofill.JetpackInlineStyleSpec
 import com.typefree.ime.ime.autofill.shouldPinInlineChip
 import com.typefree.ime.ui.screens.ApiConfigBackupHelper
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1053,6 +1054,48 @@ class KeyboardMetricsAndAutofillCoreTest {
             density = 3f
         )
         assertEquals(56, draggedUpLift)
+        assertEquals(36, KeyboardMetrics.MAX_SIDE_MARGIN_DP)
+        val draggedLeftInward = com.typefree.ime.ime.InlineResizeMath.computeDraggedSideMarginDp(
+            startMarginDp = 8,
+            totalDeltaXPx = 36f, // +12dp at 3x, left handle dragged inward
+            density = 3f,
+            fromLeftHandle = true
+        )
+        assertEquals(20, draggedLeftInward)
+        val draggedRightInward = com.typefree.ime.ime.InlineResizeMath.computeDraggedSideMarginDp(
+            startMarginDp = 8,
+            totalDeltaXPx = -36f, // right handle dragged inward
+            density = 3f,
+            fromLeftHandle = false
+        )
+        assertEquals(20, draggedRightInward)
+        assertEquals(
+            36,
+            com.typefree.ime.ime.InlineResizeMath.computeDraggedSideMarginDp(
+                startMarginDp = 30,
+                totalDeltaXPx = 90f,
+                density = 3f,
+                fromLeftHandle = true
+            )
+        )
+        assertEquals(
+            0,
+            com.typefree.ime.ime.InlineResizeMath.computeDraggedSideMarginDp(
+                startMarginDp = 4,
+                totalDeltaXPx = -30f,
+                density = 3f,
+                fromLeftHandle = true
+            )
+        )
+        assertEquals(
+            "键区 104% · 垫高 0dp · 边距 16dp",
+            com.typefree.ime.ime.InlineResizeMath.formatLiveReadout(
+                heightScale = 1.04f,
+                bottomLiftDp = 0,
+                sideMarginDp = 16,
+                lang = com.typefree.ime.i18n.AppLang.ZH_CN
+            )
+        )
 
         // Detent haptic triggers when crossing default 1.08f / 36dp or hitting bounds
         assertTrue(com.typefree.ime.ime.InlineResizeMath.shouldTriggerDetentHaptic(1.07f, 1.08f, 36, 36))
@@ -1082,11 +1125,305 @@ class KeyboardMetricsAndAutofillCoreTest {
                 heightScale = 1.08f
             )
         )
-        val reset = com.typefree.ime.ui.screens.KeyboardStudioV391Helper.resetHeightAndBottomLift(
+        val reset = com.typefree.ime.ui.screens.KeyboardStudioV391Helper.resetKeyboardSizeAdjustments(
             AppSettings(keyboardHeightScale = 1.22f, keyboardHeightLevel = 2, keyboardBottomLiftDp = 64)
         )
         assertEquals(-1f, reset.keyboardHeightScale, 0.0001f)
         assertEquals(1.08f, reset.resolvedHeightScale(), 0.0001f)
         assertEquals(36, reset.resolvedBottomLiftDp())
+        assertEquals(KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP, reset.keyboardSideMarginDp)
+    }
+
+    @Test
+    fun `keyboard side margin defaults, clamps, persists, hydrates, and round-trips through backup`() {
+        val defaults = AppSettings()
+        assertEquals(KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP, defaults.keyboardSideMarginDp)
+        assertEquals(0, defaults.resolvedSideMarginDp())
+        assertEquals(0.dp, KeyboardMetrics.fromSettings(defaults).sideMargin)
+
+        assertEquals(0, AppSettings(keyboardSideMarginDp = -8).resolvedSideMarginDp())
+        assertEquals(
+            KeyboardMetrics.MAX_SIDE_MARGIN_DP,
+            AppSettings(keyboardSideMarginDp = 99).resolvedSideMarginDp()
+        )
+        assertEquals(
+            12.dp,
+            KeyboardMetrics.fromSettings(AppSettings(keyboardSideMarginDp = 12)).sideMargin
+        )
+        assertEquals(
+            305.dp,
+            KeyboardMetrics.fromSettings(AppSettings(keyboardSideMarginDp = 12)).frameHeight
+        )
+
+        val publicStore = InMemoryKeyValueStore()
+        val secretStore = InMemoryKeyValueStore()
+        val cipher = JvmAesGcmCipher()
+        publicStore.putBoolean(AppRepository.KEY_MIGRATED_V340_COMPACT_4ROW_AND_LIFT, true)
+        publicStore.putString(
+            AppRepository.KEY_SETTINGS,
+            """{"keyboardHeightLevel": 1, "keyboardBottomLiftDp": 36}"""
+        )
+        val repo = AppRepository(
+            appContext = null,
+            publicStore = publicStore,
+            secretVault = SecretVault(secretStore, cipher)
+        )
+        assertEquals(0, repo.settings.value.keyboardSideMarginDp)
+        assertEquals(0, repo.settings.value.resolvedSideMarginDp())
+
+        repo.updateSettings { it.copy(keyboardSideMarginDp = 16) }
+        val reloaded = AppRepository(
+            appContext = null,
+            publicStore = publicStore,
+            secretVault = SecretVault(secretStore, cipher)
+        ).settings.value
+        assertEquals(16, reloaded.keyboardSideMarginDp)
+        assertEquals(16.dp, KeyboardMetrics.fromSettings(reloaded).sideMargin)
+
+        val exported = ApiConfigBackupHelper.exportSettingsJson(reloaded, includeSecrets = false)
+        assertTrue(exported.contains("\"keyboardSideMarginDp\""))
+        val imported = ApiConfigBackupHelper.parseAndMergeConfigJson(exported, AppSettings()).getOrThrow()
+        assertEquals(16, imported.keyboardSideMarginDp)
+
+        val legacyBackup = ApiConfigBackupHelper.parseAndMergeConfigJson(
+            """{"keyboardBottomLiftDp": 48}""",
+            AppSettings(keyboardSideMarginDp = 8)
+        ).getOrThrow()
+        assertEquals(8, legacyBackup.keyboardSideMarginDp)
+        assertEquals(48, legacyBackup.keyboardBottomLiftDp)
+
+        assertTrue(
+            com.typefree.ime.ime.ToolPanelAdjustHelper.isAllDefault(
+                heightLevel = KeyboardMetrics.DEFAULT_LEVEL,
+                bottomLiftDp = KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP,
+                fontScale = CandidateFontScale.STANDARD,
+                sideMarginDp = KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
+            )
+        )
+        assertFalse(
+            com.typefree.ime.ime.ToolPanelAdjustHelper.isAllDefault(
+                heightLevel = KeyboardMetrics.DEFAULT_LEVEL,
+                bottomLiftDp = KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP,
+                fontScale = CandidateFontScale.STANDARD,
+                sideMarginDp = 8
+            )
+        )
+        assertEquals(
+            "边距 12dp",
+            com.typefree.ime.ime.ToolPanelAdjustHelper.formatCompactSubtitle(
+                heightLevel = KeyboardMetrics.DEFAULT_LEVEL,
+                bottomLiftDp = KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP,
+                fontScale = CandidateFontScale.STANDARD,
+                lang = com.typefree.ime.i18n.AppLang.ZH_CN,
+                sideMarginDp = 12
+            )
+        )
+        assertEquals(
+            "Inset 12dp",
+            com.typefree.ime.ime.ToolPanelAdjustHelper.formatCompactSubtitle(
+                heightLevel = KeyboardMetrics.DEFAULT_LEVEL,
+                bottomLiftDp = KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP,
+                fontScale = CandidateFontScale.STANDARD,
+                lang = com.typefree.ime.i18n.AppLang.EN,
+                sideMarginDp = 12
+            )
+        )
+
+        val fourWay = com.typefree.ime.ime.ToolPanelAdjustHelper.formatCompactSubtitle(
+            heightLevel = 2,
+            bottomLiftDp = 24,
+            fontScale = CandidateFontScale.LARGE,
+            lang = com.typefree.ime.i18n.AppLang.ZH_CN,
+            sideMarginDp = 24
+        )
+        assertTrue(
+            "Four-way subtitle must keep the font marker, got '$fourWay'",
+            fourWay.contains("大")
+        )
+        assertTrue(
+            "Four-way subtitle must keep the side margin, got '$fourWay'",
+            fourWay.contains("24")
+        )
+
+        val continuousThreeWay = com.typefree.ime.ime.ToolPanelAdjustHelper.formatCompactSubtitle(
+            heightLevel = 0,
+            bottomLiftDp = 24,
+            fontScale = CandidateFontScale.LARGE,
+            lang = com.typefree.ime.i18n.AppLang.ZH_CN,
+            heightScale = 1.03f,
+            sideMarginDp = KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
+        )
+        assertEquals("103% +24 大", continuousThreeWay)
+        assertFalse(
+            "Unchanged default margin must not appear as ·0dp, got '$continuousThreeWay'",
+            continuousThreeWay.contains("0dp")
+        )
+
+        val deviceLikeSubtitle = com.typefree.ime.ime.ToolPanelAdjustHelper.formatCompactSubtitle(
+            heightLevel = 0,
+            bottomLiftDp = 0,
+            fontScale = CandidateFontScale.STANDARD,
+            lang = com.typefree.ime.i18n.AppLang.ZH_CN,
+            heightScale = 1.04f,
+            sideMarginDp = 16
+        )
+        assertEquals("104% 0dp 16", deviceLikeSubtitle)
+        assertFalse(
+            "Readable subtitle must not smash tokens into '$deviceLikeSubtitle'",
+            deviceLikeSubtitle.contains("1040dp")
+        )
+
+        val continuousFourWay = com.typefree.ime.ime.ToolPanelAdjustHelper.formatCompactSubtitle(
+            heightLevel = 0,
+            bottomLiftDp = 64,
+            fontScale = CandidateFontScale.EXTRA_LARGE,
+            lang = com.typefree.ime.i18n.AppLang.ZH_CN,
+            heightScale = 1.25f,
+            sideMarginDp = 24
+        )
+        assertTrue(
+            "Continuous four-way subtitle must keep the percent marker, got '$continuousFourWay'",
+            continuousFourWay.contains("125%")
+        )
+        assertTrue(
+            "Continuous four-way subtitle must keep the font marker, got '$continuousFourWay'",
+            continuousFourWay.contains("超")
+        )
+        assertTrue(
+            "Continuous four-way subtitle must keep the side margin, got '$continuousFourWay'",
+            continuousFourWay.contains("24")
+        )
+
+        val continuousHeightScales = listOf(
+            KeyboardMetrics.MIN_HEIGHT_SCALE,
+            1.03f,
+            1.04f,
+            KeyboardMetrics.DEFAULT_HEIGHT_SCALE,
+            KeyboardMetrics.MAX_HEIGHT_SCALE
+        )
+        for (lvl in KeyboardMetrics.ALL_LEVELS) {
+            for (lift in com.typefree.ime.ime.ToolPanelAdjustHelper.LIFT_PRESET_DPS) {
+                for (scale in CandidateFontScale.entries) {
+                    for (margin in com.typefree.ime.ime.ToolPanelAdjustHelper.SIDE_MARGIN_PRESET_DPS) {
+                        val sub = com.typefree.ime.ime.ToolPanelAdjustHelper.formatCompactSubtitle(
+                            heightLevel = lvl,
+                            bottomLiftDp = lift,
+                            fontScale = scale,
+                            lang = com.typefree.ime.i18n.AppLang.ZH_CN,
+                            sideMarginDp = margin
+                        )
+                        if (margin == KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP) {
+                            assertFalse(
+                                "Unchanged default margin must not leak into '$sub' for level=$lvl lift=$lift font=$scale",
+                                sub.contains("·0") || (sub.contains("0dp") && lift != 0)
+                            )
+                        }
+                        for (heightScale in continuousHeightScales) {
+                            val continuousSub = com.typefree.ime.ime.ToolPanelAdjustHelper.formatCompactSubtitle(
+                                heightLevel = lvl,
+                                bottomLiftDp = lift,
+                                fontScale = scale,
+                                lang = com.typefree.ime.i18n.AppLang.ZH_CN,
+                                heightScale = heightScale,
+                                sideMarginDp = margin
+                            )
+                            assertFalse(
+                                "Continuous subtitle must keep readable tokens, got '$continuousSub'",
+                                continuousSub.contains("1040dp") ||
+                                    continuousSub.contains("1030dp") ||
+                                    continuousSub.contains("1250dp")
+                            )
+                            if (margin == KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP &&
+                                abs(heightScale - KeyboardMetrics.DEFAULT_HEIGHT_SCALE) >= 0.005f
+                            ) {
+                                assertFalse(
+                                    "Unchanged default margin must not leak into continuous '$continuousSub'",
+                                    continuousSub.contains("·0") ||
+                                        (continuousSub.contains("0dp") && lift != 0)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `pickActiveDragHandle selects left right top bottom, nearest corner, margin-zero edges, and ignores side hits outside the key body`() {
+        val stageWidthPx = 1080f
+        val keyboardTopYPx = 400f
+        val liftBoundaryYPx = 960f
+        val hitHalfPx = 32f
+        val sideMarginPx = 36f
+        val leftEdgeXPx = sideMarginPx
+        val rightEdgeXPx = stageWidthPx - sideMarginPx
+        val midY = (keyboardTopYPx + liftBoundaryYPx) / 2f
+        fun pick(
+            downX: Float,
+            downY: Float,
+            marginPx: Float = sideMarginPx
+        ) = com.typefree.ime.ime.InlineResizeMath.pickActiveDragHandle(
+            downX = downX,
+            downY = downY,
+            stageWidthPx = stageWidthPx,
+            keyboardTopYPx = keyboardTopYPx,
+            liftBoundaryYPx = liftBoundaryYPx,
+            sideMarginPx = marginPx,
+            hitHalfPx = hitHalfPx
+        )
+
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.LEFT_MARGIN,
+            pick(leftEdgeXPx, midY)
+        )
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.RIGHT_MARGIN,
+            pick(rightEdgeXPx, midY)
+        )
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.TOP_HEIGHT,
+            pick(stageWidthPx / 2f, keyboardTopYPx)
+        )
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.BOTTOM_LIFT,
+            pick(stageWidthPx / 2f, liftBoundaryYPx)
+        )
+
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.LEFT_MARGIN,
+            pick(leftEdgeXPx, keyboardTopYPx + 10f)
+        )
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.TOP_HEIGHT,
+            pick(leftEdgeXPx + 10f, keyboardTopYPx)
+        )
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.RIGHT_MARGIN,
+            pick(rightEdgeXPx, liftBoundaryYPx - 10f)
+        )
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.BOTTOM_LIFT,
+            pick(rightEdgeXPx - 10f, liftBoundaryYPx)
+        )
+
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.LEFT_MARGIN,
+            pick(0f, midY, marginPx = 0f)
+        )
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.RIGHT_MARGIN,
+            pick(stageWidthPx, midY, marginPx = 0f)
+        )
+
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.NONE,
+            pick(leftEdgeXPx, liftBoundaryYPx + hitHalfPx + 8f)
+        )
+        assertNull(pick(leftEdgeXPx, keyboardTopYPx - hitHalfPx - 8f))
+        assertEquals(
+            com.typefree.ime.ime.InlineResizeMath.ActiveDragHandle.NONE,
+            pick(stageWidthPx / 2f, midY)
+        )
     }
 }

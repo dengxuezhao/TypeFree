@@ -57,14 +57,16 @@ import kotlin.math.roundToInt
 
 /**
  * Pure, deterministic drag math and detent-haptic helpers for WeChat-style Stage-1
- * top/bottom inline keyboard drag resize.
+ * top/bottom/left/right inline keyboard drag resize.
  */
 internal object InlineResizeMath {
 
     enum class ActiveDragHandle {
         NONE,
         TOP_HEIGHT,
-        BOTTOM_LIFT
+        BOTTOM_LIFT,
+        LEFT_MARGIN,
+        RIGHT_MARGIN
     }
 
     /**
@@ -106,6 +108,63 @@ internal object InlineResizeMath {
     }
 
     /**
+     * Computes continuous portrait `sideMarginDp` (`0 .. 36`) from horizontal drag displacement
+     * [totalDeltaXPx]. Left handle: positive deltaX (inward) increases margin. Right handle:
+     * negative deltaX (inward) increases margin. Both sides always share the same value.
+     */
+    fun computeDraggedSideMarginDp(
+        startMarginDp: Int,
+        totalDeltaXPx: Float,
+        density: Float,
+        fromLeftHandle: Boolean,
+        maxMarginAllowedDp: Int = KeyboardMetrics.MAX_SIDE_MARGIN_DP
+    ): Int {
+        if (density <= 0f) {
+            return startMarginDp.coerceIn(KeyboardMetrics.MIN_SIDE_MARGIN_DP, KeyboardMetrics.MAX_SIDE_MARGIN_DP)
+        }
+        val signedDeltaPx = if (fromLeftHandle) totalDeltaXPx else -totalDeltaXPx
+        val deltaDp = (signedDeltaPx / density).roundToInt()
+        val cappedMax = maxMarginAllowedDp.coerceIn(
+            KeyboardMetrics.MIN_SIDE_MARGIN_DP,
+            KeyboardMetrics.MAX_SIDE_MARGIN_DP
+        )
+        return (startMarginDp + deltaDp).coerceIn(KeyboardMetrics.MIN_SIDE_MARGIN_DP, cappedMax)
+    }
+
+    fun pickActiveDragHandle(
+        downX: Float,
+        downY: Float,
+        stageWidthPx: Float,
+        keyboardTopYPx: Float,
+        liftBoundaryYPx: Float,
+        sideMarginPx: Float,
+        hitHalfPx: Float
+    ): ActiveDragHandle? {
+        val leftEdgeXPx = sideMarginPx.coerceIn(0f, stageWidthPx)
+        val rightEdgeXPx = (stageWidthPx - sideMarginPx).coerceIn(0f, stageWidthPx)
+        val distTop = abs(downY - keyboardTopYPx)
+        val distBottom = abs(downY - liftBoundaryYPx)
+        val distLeft = abs(downX - leftEdgeXPx)
+        val distRight = abs(downX - rightEdgeXPx)
+        val inKeyBodyY = downY >= keyboardTopYPx && downY <= liftBoundaryYPx
+
+        var best: ActiveDragHandle? = null
+        var bestDist = Float.POSITIVE_INFINITY
+        fun consider(handle: ActiveDragHandle, dist: Float, eligible: Boolean) {
+            if (eligible && dist <= hitHalfPx && dist < bestDist) {
+                best = handle
+                bestDist = dist
+            }
+        }
+        consider(ActiveDragHandle.TOP_HEIGHT, distTop, eligible = true)
+        consider(ActiveDragHandle.BOTTOM_LIFT, distBottom, eligible = true)
+        consider(ActiveDragHandle.LEFT_MARGIN, distLeft, eligible = inKeyBodyY)
+        consider(ActiveDragHandle.RIGHT_MARGIN, distRight, eligible = inKeyBodyY)
+        if (best != null) return best
+        return if (downY >= keyboardTopYPx) ActiveDragHandle.NONE else null
+    }
+
+    /**
      * Returns `true` when dragging crosses or lands on a default detent (`1.08f` / `36dp`) or
      * reaches either bound (`0.85f` / `1.25f` / `0dp` / `64dp`).
      */
@@ -113,7 +172,9 @@ internal object InlineResizeMath {
         prevScale: Float,
         nextScale: Float,
         prevLiftDp: Int,
-        nextLiftDp: Int
+        nextLiftDp: Int,
+        prevMarginDp: Int = KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP,
+        nextMarginDp: Int = KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
     ): Boolean {
         val prevS = KeyboardMetrics.clampHeightScale(prevScale)
         val nextS = KeyboardMetrics.clampHeightScale(nextScale)
@@ -133,23 +194,35 @@ internal object InlineResizeMath {
                 nextLiftDp == KeyboardMetrics.MAX_BOTTOM_LIFT_DP
             if (hitDefaultLift || hitLiftExtreme) return true
         }
+        if (nextMarginDp != prevMarginDp) {
+            val hitDefaultMargin = nextMarginDp == KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
+            val hitMarginExtreme = nextMarginDp == KeyboardMetrics.MIN_SIDE_MARGIN_DP ||
+                nextMarginDp == KeyboardMetrics.MAX_SIDE_MARGIN_DP
+            if (hitDefaultMargin || hitMarginExtreme) return true
+        }
         return false
     }
 
-    fun formatLiveReadout(heightScale: Float, bottomLiftDp: Int, lang: AppLang): String {
+    fun formatLiveReadout(
+        heightScale: Float,
+        bottomLiftDp: Int,
+        lang: AppLang,
+        sideMarginDp: Int = KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
+    ): String {
         val pct = KeyboardMetrics.formatHeightScalePercent(heightScale)
         val lift = bottomLiftDp.coerceIn(KeyboardMetrics.MIN_BOTTOM_LIFT_DP, KeyboardMetrics.MAX_BOTTOM_LIFT_DP)
+        val margin = sideMarginDp.coerceIn(KeyboardMetrics.MIN_SIDE_MARGIN_DP, KeyboardMetrics.MAX_SIDE_MARGIN_DP)
         return AppStrings.pick(
             lang,
-            "键区 $pct · 垫高 ${lift}dp",
-            "Keys $pct · Lift ${lift}dp",
-            "鍵區 $pct · 墊高 ${lift}dp"
+            "键区 $pct · 垫高 ${lift}dp · 边距 ${margin}dp",
+            "Keys $pct · Lift ${lift}dp · Inset ${margin}dp",
+            "鍵區 $pct · 墊高 ${lift}dp · 邊距 ${margin}dp"
         )
     }
 }
 
 /**
- * WeChat-style Stage-1 in-place top & bottom dual-edge continuous drag-resize overlay.
+ * WeChat-style Stage-1 in-place top/bottom/left/right continuous drag-resize overlay.
  *
  * Mounted inside the stationary fixed-height stage (`inlineResizeStageHeightDp`) directly over
  * the bottom-aligned live keyboard so pointer deltas stay in stationary stage coordinates
@@ -164,7 +237,9 @@ internal fun KeyboardInlineResizeOverlay(
     effectiveBaseKeyAreaDp: Float,
     previewHeightScale: Float,
     previewBottomLiftDp: Int,
-    onUpdatePreview: (heightScale: Float, bottomLiftDp: Int) -> Unit,
+    previewSideMarginDp: Int,
+    sideMargin: Dp = 0.dp,
+    onUpdatePreview: (heightScale: Float, bottomLiftDp: Int, sideMarginDp: Int) -> Unit,
     onResetPreview: () -> Unit,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
@@ -177,6 +252,7 @@ internal fun KeyboardInlineResizeOverlay(
 
     val latestScale by rememberUpdatedState(previewHeightScale)
     val latestLiftDp by rememberUpdatedState(previewBottomLiftDp)
+    val latestMarginDp by rememberUpdatedState(previewSideMarginDp)
     val latestBaseKeyAreaDp by rememberUpdatedState(effectiveBaseKeyAreaDp)
     val latestOnUpdatePreview by rememberUpdatedState(onUpdatePreview)
 
@@ -192,6 +268,8 @@ internal fun KeyboardInlineResizeOverlay(
     val liftBoundaryYPx = (stageHeightPx - liftHeightPx).coerceIn(keyboardTopYPx, stageHeightPx)
     val latestKeyboardTopYPx by rememberUpdatedState(keyboardTopYPx)
     val latestLiftBoundaryYPx by rememberUpdatedState(liftBoundaryYPx)
+    val sideMarginPx = with(density) { sideMargin.toPx() }
+    val latestSideMarginPx by rememberUpdatedState(sideMarginPx)
 
     val maxAvailableFrameDp = (stageHeightDp - 44).coerceAtLeast(fixedChromeDp + 120)
     val latestMaxScaleAllowed by rememberUpdatedState(
@@ -217,13 +295,19 @@ internal fun KeyboardInlineResizeOverlay(
 
     val isDefaultPreview = abs(
         KeyboardMetrics.clampHeightScale(previewHeightScale) - KeyboardMetrics.DEFAULT_HEIGHT_SCALE
-    ) < 0.005f && previewBottomLiftDp == KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP
+    ) < 0.005f &&
+        previewBottomLiftDp == KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP &&
+        previewSideMarginDp == KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
 
     val scrimColor = Color.Black.copy(alpha = if (palette.isDark) 0.44f else 0.34f)
     val liftTintColor = TypeFreeEmerald.copy(alpha = if (palette.isDark) 0.18f else 0.14f)
     val outlineColor = TypeFreeEmerald.copy(alpha = 0.92f)
     val handlePillHeightDp = 22.dp
     val handlePillHeightPx = with(density) { handlePillHeightDp.toPx() }
+    val sideHandleWidthDp = 22.dp
+    val sideHandleWidthPx = with(density) { sideHandleWidthDp.toPx() }
+    val sideHandleHeightDp = 58.dp
+    val sideHandleHeightPx = with(density) { sideHandleHeightDp.toPx() }
 
     Box(
         modifier = modifier
@@ -231,24 +315,20 @@ internal fun KeyboardInlineResizeOverlay(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    val downX = down.position.x
                     val downY = down.position.y
                     val topY = latestKeyboardTopYPx
                     val bottomY = latestLiftBoundaryYPx
 
-                    val distTop = abs(downY - topY)
-                    val distBottom = abs(downY - bottomY)
-
-                    val picked = when {
-                        distTop <= handleHitHalfPx && distTop <= distBottom ->
-                            InlineResizeMath.ActiveDragHandle.TOP_HEIGHT
-                        distBottom <= handleHitHalfPx ->
-                            InlineResizeMath.ActiveDragHandle.BOTTOM_LIFT
-                        downY >= topY -> InlineResizeMath.ActiveDragHandle.NONE
-                        else -> {
-                            // Touch is in the empty transparent headroom above the top handle; ignore.
-                            return@awaitEachGesture
-                        }
-                    }
+                    val picked = InlineResizeMath.pickActiveDragHandle(
+                        downX = downX,
+                        downY = downY,
+                        stageWidthPx = size.width.toFloat(),
+                        keyboardTopYPx = topY,
+                        liftBoundaryYPx = bottomY,
+                        sideMarginPx = latestSideMarginPx,
+                        hitHalfPx = handleHitHalfPx
+                    ) ?: return@awaitEachGesture
 
                     down.consume()
                     activeHandle = picked
@@ -264,11 +344,14 @@ internal fun KeyboardInlineResizeOverlay(
                         return@awaitEachGesture
                     }
 
+                    val startX = downX
                     val startY = downY
                     val startScale = latestScale
                     val startLiftDp = latestLiftDp
+                    val startMarginDp = latestMarginDp
                     var prevScale = startScale
                     var prevLiftDp = startLiftDp
+                    var prevMarginDp = startMarginDp
 
                     try {
                         while (true) {
@@ -277,35 +360,71 @@ internal fun KeyboardInlineResizeOverlay(
                             chg.consume()
                             if (!chg.pressed) break
 
+                            val totalDeltaXPx = chg.position.x - startX
                             val totalDeltaYPx = chg.position.y - startY
                             val nextScale: Float
                             val nextLiftDp: Int
-                            if (picked == InlineResizeMath.ActiveDragHandle.TOP_HEIGHT) {
-                                nextScale = InlineResizeMath.computeDraggedHeightScale(
-                                    startScale = startScale,
-                                    totalDeltaYPx = totalDeltaYPx,
-                                    density = density.density,
-                                    effectiveBaseKeyAreaDp = latestBaseKeyAreaDp,
-                                    maxScaleAllowed = latestMaxScaleAllowed
-                                )
-                                nextLiftDp = startLiftDp
-                            } else {
-                                nextScale = startScale
-                                nextLiftDp = InlineResizeMath.computeDraggedBottomLiftDp(
-                                    startLiftDp = startLiftDp,
-                                    totalDeltaYPx = totalDeltaYPx,
-                                    density = density.density,
-                                    maxLiftAllowedDp = latestMaxLiftAllowedDp
-                                )
+                            val nextMarginDp: Int
+                            when (picked) {
+                                InlineResizeMath.ActiveDragHandle.TOP_HEIGHT -> {
+                                    nextScale = InlineResizeMath.computeDraggedHeightScale(
+                                        startScale = startScale,
+                                        totalDeltaYPx = totalDeltaYPx,
+                                        density = density.density,
+                                        effectiveBaseKeyAreaDp = latestBaseKeyAreaDp,
+                                        maxScaleAllowed = latestMaxScaleAllowed
+                                    )
+                                    nextLiftDp = startLiftDp
+                                    nextMarginDp = startMarginDp
+                                }
+                                InlineResizeMath.ActiveDragHandle.BOTTOM_LIFT -> {
+                                    nextScale = startScale
+                                    nextLiftDp = InlineResizeMath.computeDraggedBottomLiftDp(
+                                        startLiftDp = startLiftDp,
+                                        totalDeltaYPx = totalDeltaYPx,
+                                        density = density.density,
+                                        maxLiftAllowedDp = latestMaxLiftAllowedDp
+                                    )
+                                    nextMarginDp = startMarginDp
+                                }
+                                InlineResizeMath.ActiveDragHandle.LEFT_MARGIN,
+                                InlineResizeMath.ActiveDragHandle.RIGHT_MARGIN -> {
+                                    nextScale = startScale
+                                    nextLiftDp = startLiftDp
+                                    nextMarginDp = InlineResizeMath.computeDraggedSideMarginDp(
+                                        startMarginDp = startMarginDp,
+                                        totalDeltaXPx = totalDeltaXPx,
+                                        density = density.density,
+                                        fromLeftHandle = picked == InlineResizeMath.ActiveDragHandle.LEFT_MARGIN
+                                    )
+                                }
+                                else -> {
+                                    nextScale = startScale
+                                    nextLiftDp = startLiftDp
+                                    nextMarginDp = startMarginDp
+                                }
                             }
 
-                            if (abs(nextScale - prevScale) >= 0.005f || nextLiftDp != prevLiftDp) {
-                                if (InlineResizeMath.shouldTriggerDetentHaptic(prevScale, nextScale, prevLiftDp, nextLiftDp)) {
+                            if (abs(nextScale - prevScale) >= 0.005f ||
+                                nextLiftDp != prevLiftDp ||
+                                nextMarginDp != prevMarginDp
+                            ) {
+                                if (
+                                    InlineResizeMath.shouldTriggerDetentHaptic(
+                                        prevScale,
+                                        nextScale,
+                                        prevLiftDp,
+                                        nextLiftDp,
+                                        prevMarginDp,
+                                        nextMarginDp
+                                    )
+                                ) {
                                     hostView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 }
                                 prevScale = nextScale
                                 prevLiftDp = nextLiftDp
-                                latestOnUpdatePreview(nextScale, nextLiftDp)
+                                prevMarginDp = nextMarginDp
+                                latestOnUpdatePreview(nextScale, nextLiftDp, nextMarginDp)
                             }
                         }
                     } finally {
@@ -319,6 +438,7 @@ internal fun KeyboardInlineResizeOverlay(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = sideMargin)
                 .offset { IntOffset(0, keyboardTopYPx.roundToInt()) }
                 .height(keyBodyHeightDp)
                 .background(scrimColor)
@@ -371,7 +491,12 @@ internal fun KeyboardInlineResizeOverlay(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = InlineResizeMath.formatLiveReadout(previewHeightScale, previewBottomLiftDp, appLang),
+                text = InlineResizeMath.formatLiveReadout(
+                    previewHeightScale,
+                    previewBottomLiftDp,
+                    appLang,
+                    previewSideMarginDp
+                ),
                 color = Color.White,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -395,6 +520,24 @@ internal fun KeyboardInlineResizeOverlay(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset { IntOffset(0, bottomHandleYPx.roundToInt()) }
+        )
+
+        val sideHandleYPx = (
+            keyboardTopYPx + (liftBoundaryYPx - keyboardTopYPx) * 0.5f - sideHandleHeightPx * 0.5f
+        ).coerceIn(keyboardTopYPx, (liftBoundaryYPx - sideHandleHeightPx).coerceAtLeast(keyboardTopYPx))
+        val leftHandleXPx = (sideMarginPx - sideHandleWidthPx * 0.5f).coerceAtLeast(0f)
+        val rightHandleInsetPx = (sideMarginPx - sideHandleWidthPx * 0.5f).coerceAtLeast(0f)
+        InlineResizeSideGripHandle(
+            isActive = activeHandle == InlineResizeMath.ActiveDragHandle.LEFT_MARGIN,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset { IntOffset(leftHandleXPx.roundToInt(), sideHandleYPx.roundToInt()) }
+        )
+        InlineResizeSideGripHandle(
+            isActive = activeHandle == InlineResizeMath.ActiveDragHandle.RIGHT_MARGIN,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset { IntOffset(-rightHandleInsetPx.roundToInt(), sideHandleYPx.roundToInt()) }
         )
 
         // 6. Centered three action pills (`重置` / `取消` / `确定`) mounted above drag layer
@@ -463,6 +606,41 @@ private fun InlineResizeGripHandle(
                     modifier = Modifier
                         .width(20.dp)
                         .height(1.8.dp)
+                        .clip(CircleShape)
+                        .background(barColor)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineResizeSideGripHandle(
+    isActive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val bg = if (isActive) TypeFreeEmerald else Color(0xF21F242B)
+    val border = if (isActive) Color.White.copy(alpha = 0.85f) else TypeFreeEmerald
+    val barColor = Color.White
+
+    Box(
+        modifier = modifier
+            .size(width = 22.dp, height = 58.dp)
+            .shadow(if (isActive) 6.dp else 3.dp, RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .border(1.2.dp, border, RoundedCornerShape(999.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            repeat(3) {
+                Box(
+                    modifier = Modifier
+                        .width(1.8.dp)
+                        .height(20.dp)
                         .clip(CircleShape)
                         .background(barColor)
                 )
@@ -563,8 +741,12 @@ internal fun KeyboardInlineResizeStageHost(
                     effectiveBaseKeyAreaDp = effectiveBaseKeyAreaDp,
                     previewHeightScale = uiState.inlineResizePreviewHeightScale,
                     previewBottomLiftDp = uiState.inlineResizePreviewBottomLiftDp,
-                    onUpdatePreview = { nextScale, nextLiftDp ->
-                        onAction(ImeUiAction.UpdateInlineResizePreview(nextScale, nextLiftDp))
+                    previewSideMarginDp = uiState.inlineResizePreviewSideMarginDp,
+                    sideMargin = metrics.sideMargin,
+                    onUpdatePreview = { nextScale, nextLiftDp, nextMarginDp ->
+                        onAction(
+                            ImeUiAction.UpdateInlineResizePreview(nextScale, nextLiftDp, nextMarginDp)
+                        )
                     },
                     onResetPreview = { onAction(ImeUiAction.ResetInlineKeyboardResizePreview) },
                     onCancel = { onAction(ImeUiAction.CancelInlineKeyboardResize) },

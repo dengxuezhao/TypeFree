@@ -81,11 +81,16 @@ sealed interface ImeUiAction {
     data class SelectKeyboardHeightMode(val mode: KeyboardHeightMode) : ImeUiAction
     data class SelectKeyboardLiftLevel(val liftLevel: Int) : ImeUiAction
     data class SelectKeyboardBottomLiftDp(val bottomLiftDp: Int) : ImeUiAction
+    data class SelectKeyboardSideMarginDp(val sideMarginDp: Int) : ImeUiAction
     data class SelectCandidateFontScale(val scale: CandidateFontScale) : ImeUiAction
     data object ResetKeyboardAdjustments : ImeUiAction
     data object EnterInlineKeyboardResize : ImeUiAction
     data object OpenTopBarAdjust : ImeUiAction
-    data class UpdateInlineResizePreview(val heightScale: Float, val bottomLiftDp: Int) : ImeUiAction
+    data class UpdateInlineResizePreview(
+        val heightScale: Float,
+        val bottomLiftDp: Int,
+        val sideMarginDp: Int
+    ) : ImeUiAction
     data object ResetInlineKeyboardResizePreview : ImeUiAction
     data object CancelInlineKeyboardResize : ImeUiAction
     data object ConfirmInlineKeyboardResize : ImeUiAction

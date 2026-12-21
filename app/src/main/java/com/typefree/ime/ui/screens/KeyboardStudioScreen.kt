@@ -234,6 +234,7 @@ private fun formatCustomSchemaBadgeLabel(
 
 internal object KeyboardStudioV391Helper {
     val BOTTOM_LIFT_STEP_OPTIONS_DP: List<Int> = listOf(0, 12, 24, 36, 48, 56)
+    val SIDE_MARGIN_STEP_OPTIONS_DP: List<Int> = listOf(0, 4, 8, 12, 16, 24, 36)
 
     fun applyKeyHeightLevel(current: AppSettings, level: Int): AppSettings {
         val clampedLevel = level.coerceIn(KeyboardMetrics.MIN_LEVEL, KeyboardMetrics.MAX_LEVEL)
@@ -253,6 +254,14 @@ internal object KeyboardStudioV391Helper {
             keyboardBottomLiftDp = preservedLiftDp,
             keyboardLiftLevel = syncedLegacyLiftLevel
         )
+    }
+
+    fun applySideMarginDp(current: AppSettings, sideMarginDp: Int): AppSettings {
+        val clampedDp = sideMarginDp.coerceIn(
+            KeyboardMetrics.MIN_SIDE_MARGIN_DP,
+            KeyboardMetrics.MAX_SIDE_MARGIN_DP
+        )
+        return current.copy(keyboardSideMarginDp = clampedDp)
     }
 
     fun applyBottomLiftDp(current: AppSettings, bottomLiftDp: Int): AppSettings {
@@ -275,19 +284,21 @@ internal object KeyboardStudioV391Helper {
         )
     }
 
-    fun resetHeightAndBottomLift(current: AppSettings): AppSettings {
+    fun resetKeyboardSizeAdjustments(current: AppSettings): AppSettings {
         return current.copy(
             keyboardHeightLevel = KeyboardMetrics.DEFAULT_LEVEL,
             keyboardHeightScale = -1f,
             keyboardHeightMode = KeyboardHeightMode.LIFT,
             keyboardLiftLevel = KeyboardMetrics.DEFAULT_LIFT_LEVEL,
-            keyboardBottomLiftDp = KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP
+            keyboardBottomLiftDp = KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP,
+            keyboardSideMarginDp = KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
         )
     }
 
-    fun isHeightOrBottomLiftCustomized(settings: AppSettings): Boolean {
+    fun isKeyboardSizeCustomized(settings: AppSettings): Boolean {
         return kotlin.math.abs(settings.resolvedHeightScale() - KeyboardMetrics.DEFAULT_HEIGHT_SCALE) > 0.005f ||
-            settings.resolvedBottomLiftDp() != KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP
+            settings.resolvedBottomLiftDp() != KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP ||
+            settings.resolvedSideMarginDp() != KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
     }
 
     fun keyHeightOptionLabel(level: Int, lang: AppLang): String {
@@ -303,6 +314,9 @@ internal object KeyboardStudioV391Helper {
 
     fun bottomLiftOptionLabel(dp: Int): String =
         "${dp.coerceIn(KeyboardMetrics.MIN_BOTTOM_LIFT_DP, KeyboardMetrics.MAX_BOTTOM_LIFT_DP)}dp"
+
+    fun sideMarginOptionLabel(dp: Int): String =
+        "${dp.coerceIn(KeyboardMetrics.MIN_SIDE_MARGIN_DP, KeyboardMetrics.MAX_SIDE_MARGIN_DP)}dp"
 
     fun candidateFontScaleOptionLabel(scale: CandidateFontScale, lang: AppLang): String {
         return when (scale) {
@@ -1026,10 +1040,11 @@ private fun KeyboardSchemeAndLayoutPane(
             KeyboardMetrics.MAX_LEVEL
         )
         val effectiveBottomLiftDp = settings.resolvedBottomLiftDp()
+        val effectiveSideMarginDp = settings.resolvedSideMarginDp()
         val livePortraitMetrics = remember(settings) {
             KeyboardMetrics.fromSettings(settings, isLandscape = false)
         }
-        val isHeightOrLiftCustomized = KeyboardStudioV391Helper.isHeightOrBottomLiftCustomized(settings)
+        val isKeyboardSizeCustomized = KeyboardStudioV391Helper.isKeyboardSizeCustomized(settings)
 
         // 卡片 2：尺寸与候选字号
         MochiGroupedCard {
@@ -1043,11 +1058,11 @@ private fun KeyboardSchemeAndLayoutPane(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
-                if (isHeightOrLiftCustomized) {
+                if (isKeyboardSizeCustomized) {
                     TextButton(
                         onClick = {
                             repository.updateSettings { curr ->
-                                KeyboardStudioV391Helper.resetHeightAndBottomLift(curr)
+                                KeyboardStudioV391Helper.resetKeyboardSizeAdjustments(curr)
                             }
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -1298,6 +1313,99 @@ private fun KeyboardSchemeAndLayoutPane(
                 }
             }
 
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingSearchAnchor(SettingAnchorId.KB_SIDE_MARGIN, cornerRadius = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val marginSteps = KeyboardStudioV391Helper.SIDE_MARGIN_STEP_OPTIONS_DP
+                val marginIndex = marginSteps.indexOf(effectiveSideMarginDp).let { exactIdx ->
+                    if (exactIdx >= 0) exactIdx
+                    else marginSteps.indices.minByOrNull { abs(marginSteps[it] - effectiveSideMarginDp) } ?: 0
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = tr("左右边距", "Side Margin", "左右邊距"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = TypeFreeEmerald.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            text = KeyboardStudioV391Helper.sideMarginOptionLabel(effectiveSideMarginDp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TypeFreeEmerald,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = tr(
+                        "左右留白内收按键，所有面板同步生效",
+                        "Inset keys from the left and right edges across all panels",
+                        "左右留白內收按鍵，所有面板同步生效"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Slider(
+                    value = marginIndex.toFloat(),
+                    onValueChange = { raw ->
+                        val idx = raw.roundToInt().coerceIn(0, marginSteps.lastIndex)
+                        val targetDp = marginSteps[idx]
+                        if (targetDp != effectiveSideMarginDp) {
+                            repository.updateSettings { curr ->
+                                KeyboardStudioV391Helper.applySideMarginDp(curr, targetDp)
+                            }
+                        }
+                    },
+                    valueRange = 0f..marginSteps.lastIndex.toFloat(),
+                    steps = (marginSteps.size - 2).coerceAtLeast(0),
+                    colors = SliderDefaults.colors(
+                        thumbColor = TypeFreeEmerald,
+                        activeTrackColor = TypeFreeEmerald,
+                        activeTickColor = Color.White.copy(alpha = 0.7f),
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    )
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = KeyboardStudioV391Helper.sideMarginOptionLabel(marginSteps.first()),
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = tr("默认 0dp", "Default 0dp", "預設 0dp"),
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = KeyboardStudioV391Helper.sideMarginOptionLabel(marginSteps.last()),
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = ContinuousRoundedCornerShape(12.dp),
@@ -1315,12 +1423,13 @@ private fun KeyboardSchemeAndLayoutPane(
                     val miniChromeH = (livePortraitMetrics.fixedChromeDp * miniScale).coerceAtLeast(6f).dp
                     val miniKeysH = (livePortraitMetrics.keyAreaHeight.value * miniScale).coerceAtLeast(24f).dp
                     val miniLiftH = (livePortraitMetrics.liftHeight.value * miniScale).dp
+                    val miniSidePad = (livePortraitMetrics.sideMargin.value * miniScale).dp
                     Column(
                         modifier = Modifier
                             .width(46.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(MaterialTheme.colorScheme.surface)
-                            .padding(2.dp),
+                            .padding(horizontal = 2.dp + miniSidePad, vertical = 2.dp),
                         verticalArrangement = Arrangement.spacedBy(1.5.dp)
                     ) {
                         Box(

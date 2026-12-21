@@ -251,6 +251,14 @@ class AppRepository(
                 heightMode = resolvedKeyboardHeightMode,
                 liftLevel = resolvedKeyboardLiftLevel
             )
+            val resolvedKeyboardSideMarginDp = if (raw.contains("\"keyboardSideMarginDp\"")) {
+                parsed.keyboardSideMarginDp.coerceIn(
+                    com.typefree.ime.ime.KeyboardMetrics.MIN_SIDE_MARGIN_DP,
+                    com.typefree.ime.ime.KeyboardMetrics.MAX_SIDE_MARGIN_DP
+                )
+            } else {
+                com.typefree.ime.ime.KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
+            }
             @Suppress("USELESS_ELVIS")
             val resolvedCandidateFontScale = if (raw.contains("\"candidateFontScale\"")) {
                 parsed.candidateFontScale ?: CandidateFontScale.STANDARD
@@ -575,6 +583,7 @@ class AppRepository(
                 keyboardHeightMode = resolvedKeyboardHeightMode,
                 keyboardLiftLevel = resolvedKeyboardLiftLevel,
                 keyboardBottomLiftDp = resolvedKeyboardBottomLiftDp,
+                keyboardSideMarginDp = resolvedKeyboardSideMarginDp,
                 candidateFontScale = resolvedCandidateFontScale,
                 oneHandedMode = resolvedOneHandedMode,
                 t9LeftHandedMirror = resolvedT9LeftHandedMirror,

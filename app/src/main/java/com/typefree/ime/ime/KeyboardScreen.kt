@@ -195,7 +195,7 @@ fun KeyboardScreen(
     KeyboardInlineResizeStageHost(uiState, settings, metrics, systemBottomInsetDp, onAction) { inlineResizeStageActive ->
         if (!inlineResizeStageActive) {
             Box(
-                modifier = Modifier.fillMaxWidth().height(KeyboardMetrics.FLOATING_PREEDIT_OVERHANG_DP.dp).padding(start = 12.dp, end = 12.dp, bottom = 2.dp),
+                modifier = Modifier.fillMaxWidth().height(KeyboardMetrics.FLOATING_PREEDIT_OVERHANG_DP.dp).padding(start = 12.dp + metrics.sideMargin, end = 12.dp + metrics.sideMargin, bottom = 2.dp),
                 contentAlignment = Alignment.BottomStart
             ) {
                 if (isActiveQwertyGrid && uiState.isFlypyComposing && !uiState.isInlinePreeditActiveInHost) {
@@ -219,7 +219,7 @@ fun KeyboardScreen(
                 .background(topDividerColor)
         )
 
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = metrics.sideMargin)) {
             Column(
                 modifier = Modifier.fillMaxSize().zIndex(if (uiState.isClipboardOpen) 0f else 2f)
                     .graphicsLayer { alpha = if (uiState.isArcTranslateActive || uiState.isClipboardOpen) 0f else 1f }

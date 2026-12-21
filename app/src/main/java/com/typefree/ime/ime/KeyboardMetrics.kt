@@ -62,7 +62,9 @@ data class KeyboardMetrics(
     val widthScale: Float = 1.0f,
     val preeditFontSizeSp: Float = 13.5f,
     val preeditCapsuleHeight: Dp = 24.dp,
-    val topBarActionButtonSize: Dp = 28.dp
+    val topBarActionButtonSize: Dp = 28.dp,
+    /** Extra left/right inset applied to every panel; independent of [frameHeight]. */
+    val sideMargin: Dp = 0.dp
 ) {
     fun withThemeFontScales(themeKeyScale: Float, themeSubScale: Float): KeyboardMetrics {
         val ks = themeKeyScale.takeIf { it.isFinite() }?.coerceIn(0.80f, 1.25f) ?: 1.0f
@@ -128,6 +130,10 @@ data class KeyboardMetrics(
         const val MIN_BOTTOM_LIFT_DP = 0
         const val MAX_BOTTOM_LIFT_DP = 64
         const val DEFAULT_BOTTOM_LIFT_DP = 36
+
+        const val MIN_SIDE_MARGIN_DP = 0
+        const val MAX_SIDE_MARGIN_DP = 36
+        const val DEFAULT_SIDE_MARGIN_DP = 0
 
         fun computeFloatingOverhangContentTopInset(
             baseContentTopInsets: Int,
@@ -571,7 +577,8 @@ data class KeyboardMetrics(
             screenWidthDp: Int = BASELINE_SCREEN_WIDTH_DP,
             systemFontScale: Float = 1.0f,
             screenHeightDp: Int = 0,
-            heightScaleOverride: Float? = null
+            heightScaleOverride: Float? = null,
+            sideMarginDp: Int = DEFAULT_SIDE_MARGIN_DP
         ): KeyboardMetrics {
             val hasContinuousOverride = heightScaleOverride != null &&
                 heightScaleOverride.isFinite() &&
@@ -587,6 +594,7 @@ data class KeyboardMetrics(
                 level.coerceIn(MIN_LEVEL, MAX_LEVEL)
             }
             val clampedBottomLiftDp = bottomLiftDp.coerceIn(MIN_BOTTOM_LIFT_DP, MAX_BOTTOM_LIFT_DP)
+            val clampedSideMarginDp = sideMarginDp.coerceIn(MIN_SIDE_MARGIN_DP, MAX_SIDE_MARGIN_DP)
             val compactLandscape = isCompactLandscapeViewport(
                 isLandscape = isLandscape,
                 screenHeightDp = screenHeightDp
@@ -673,7 +681,8 @@ data class KeyboardMetrics(
                 widthScale = widthScale,
                 preeditFontSizeSp = preeditSp,
                 preeditCapsuleHeight = preeditHeightDp.dp,
-                topBarActionButtonSize = actionBtnDp.dp
+                topBarActionButtonSize = actionBtnDp.dp,
+                sideMargin = clampedSideMarginDp.dp
             )
         }
 
@@ -692,7 +701,8 @@ data class KeyboardMetrics(
             screenWidthDp = screenWidthDp,
             systemFontScale = systemFontScale,
             screenHeightDp = screenHeightDp,
-            heightScaleOverride = settings.keyboardHeightScale.takeIf { it.isFinite() && it > 0f }
+            heightScaleOverride = settings.keyboardHeightScale.takeIf { it.isFinite() && it > 0f },
+            sideMarginDp = settings.resolvedSideMarginDp()
         )
 
         fun fromLevel(

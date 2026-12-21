@@ -134,9 +134,11 @@ fun KeyboardToolPanel(
             activeHeightLevel = settings.keyboardHeightLevel,
             activeHeightScale = settings.resolvedHeightScale(),
             activeBottomLiftDp = settings.resolvedBottomLiftDp(),
+            activeSideMarginDp = settings.resolvedSideMarginDp(),
             activeFontScale = settings.candidateFontScale,
             onSelectHeightLevel = onSelectHeightLevel,
             onSelectBottomLiftDp = { dp -> onAction(ImeUiAction.SelectKeyboardBottomLiftDp(dp)) },
+            onSelectSideMarginDp = { dp -> onAction(ImeUiAction.SelectKeyboardSideMarginDp(dp)) },
             onSelectFontScale = { scale -> onAction(ImeUiAction.SelectCandidateFontScale(scale)) },
             onEnterInlineResize = { onAction(ImeUiAction.EnterInlineKeyboardResize) },
             onResetAll = { onAction(ImeUiAction.ResetKeyboardAdjustments) },
@@ -547,12 +549,14 @@ fun KeyboardToolPanel(
             )
 
             val resolvedLiftDp = settings.resolvedBottomLiftDp()
+            val resolvedSideMarginDp = settings.resolvedSideMarginDp()
             val continuousHeightScale = settings.keyboardHeightScale.takeIf { it.isFinite() && it > 0f }
             val isAdjustCustomized = !ToolPanelAdjustHelper.isAllDefault(
                 heightLevel = settings.keyboardHeightLevel,
                 bottomLiftDp = resolvedLiftDp,
                 fontScale = settings.candidateFontScale,
-                heightScale = continuousHeightScale
+                heightScale = continuousHeightScale,
+                sideMarginDp = resolvedSideMarginDp
             )
             ToolPanelTile(
                 icon = TypeFreeIcons.Tune,
@@ -562,7 +566,8 @@ fun KeyboardToolPanel(
                     bottomLiftDp = resolvedLiftDp,
                     fontScale = settings.candidateFontScale,
                     lang = appLang,
-                    heightScale = continuousHeightScale
+                    heightScale = continuousHeightScale,
+                    sideMarginDp = resolvedSideMarginDp
                 ),
                 isToggleEnabled = !uiState.isToolPanelHeightExpanded && isAdjustCustomized,
                 isExpandedActive = uiState.isToolPanelHeightExpanded,
@@ -659,12 +664,14 @@ fun KeyboardToolPanel(
 
 internal object ToolPanelAdjustHelper {
     val LIFT_PRESET_DPS: List<Int> = listOf(0, 12, 24, 36, 48, 56)
+    val SIDE_MARGIN_PRESET_DPS: List<Int> = listOf(0, 4, 8, 12, 16, 24, 36)
 
     fun isAllDefault(
         heightLevel: Int,
         bottomLiftDp: Int,
         fontScale: CandidateFontScale,
-        heightScale: Float? = null
+        heightScale: Float? = null,
+        sideMarginDp: Int = KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
     ): Boolean {
         val isHeightDefault = if (heightScale != null && heightScale.isFinite() && heightScale > 0f) {
             abs(KeyboardMetrics.clampHeightScale(heightScale) - KeyboardMetrics.DEFAULT_HEIGHT_SCALE) < 0.005f
@@ -673,11 +680,17 @@ internal object ToolPanelAdjustHelper {
         }
         return isHeightDefault &&
             bottomLiftDp.coerceIn(KeyboardMetrics.MIN_BOTTOM_LIFT_DP, KeyboardMetrics.MAX_BOTTOM_LIFT_DP) == KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP &&
-            fontScale == CandidateFontScale.STANDARD
+            fontScale == CandidateFontScale.STANDARD &&
+            sideMarginDp.coerceIn(KeyboardMetrics.MIN_SIDE_MARGIN_DP, KeyboardMetrics.MAX_SIDE_MARGIN_DP) == KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
     }
 
     fun nearestLiftPresetDp(actualDp: Int): Int =
         LIFT_PRESET_DPS.minByOrNull { abs(it - actualDp.coerceIn(KeyboardMetrics.MIN_BOTTOM_LIFT_DP, KeyboardMetrics.MAX_BOTTOM_LIFT_DP)) } ?: 0
+
+    fun nearestSideMarginPresetDp(actualDp: Int): Int =
+        SIDE_MARGIN_PRESET_DPS.minByOrNull {
+            abs(it - actualDp.coerceIn(KeyboardMetrics.MIN_SIDE_MARGIN_DP, KeyboardMetrics.MAX_SIDE_MARGIN_DP))
+        } ?: KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
 
     fun heightShortLabel(level: Int, lang: AppLang): String = when (level.coerceIn(-2, 2)) {
         -2 -> AppStrings.pick(lang, "紧凑", "Compact", "緊湊")
@@ -689,20 +702,21 @@ internal object ToolPanelAdjustHelper {
     }
 
     /**
-     * Delta-only compact subtitle guaranteed to stay <= ~52dp across all combinations
-     * so the 4-col tool tile never truncates into `...`.
+     * Delta-only compact subtitle for the 4-col tool tile. Overflow may ellipsize.
      * When continuous [heightScale] is provided and differs from the default `108%`, displays
-     * the exact integer percentage (e.g. `103%`).
+     * the exact integer percentage (e.g. `103%`). Combination fallback joins only the items that changed.
      */
     fun formatCompactSubtitle(
         heightLevel: Int,
         bottomLiftDp: Int,
         fontScale: CandidateFontScale,
         lang: AppLang,
-        heightScale: Float? = null
+        heightScale: Float? = null,
+        sideMarginDp: Int = KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
     ): String {
         val lvl = heightLevel.coerceIn(KeyboardMetrics.MIN_LEVEL, KeyboardMetrics.MAX_LEVEL)
         val lift = bottomLiftDp.coerceIn(KeyboardMetrics.MIN_BOTTOM_LIFT_DP, KeyboardMetrics.MAX_BOTTOM_LIFT_DP)
+        val margin = sideMarginDp.coerceIn(KeyboardMetrics.MIN_SIDE_MARGIN_DP, KeyboardMetrics.MAX_SIDE_MARGIN_DP)
         val hasContinuousScale = heightScale != null && heightScale.isFinite() && heightScale > 0f
         val clampedScale = if (hasContinuousScale) KeyboardMetrics.clampHeightScale(heightScale!!) else null
         val hChanged = if (clampedScale != null) {
@@ -712,7 +726,8 @@ internal object ToolPanelAdjustHelper {
         }
         val lChanged = lift != KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP
         val fChanged = fontScale != CandidateFontScale.STANDARD
-        val changedCount = (if (hChanged) 1 else 0) + (if (lChanged) 1 else 0) + (if (fChanged) 1 else 0)
+        val mChanged = margin != KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
+        val changedCount = (if (hChanged) 1 else 0) + (if (lChanged) 1 else 0) + (if (fChanged) 1 else 0) + (if (mChanged) 1 else 0)
 
         if (changedCount == 0) {
             return AppStrings.pick(lang, "默认", "Default", "預設")
@@ -722,6 +737,7 @@ internal object ToolPanelAdjustHelper {
         } else {
             heightShortLabel(lvl, lang)
         }
+        val marginLabel = AppStrings.pick(lang, "边距 ${margin}dp", "Inset ${margin}dp", "邊距 ${margin}dp")
         if (changedCount == 1) {
             return when {
                 hChanged -> hLabel
@@ -730,11 +746,13 @@ internal object ToolPanelAdjustHelper {
                 } else {
                     AppStrings.pick(lang, "垫高 ${lift}dp", "Lift +${lift}", "墊高 ${lift}dp")
                 }
+                mChanged -> marginLabel
                 fontScale == CandidateFontScale.LARGE -> AppStrings.pick(lang, "大字号", "Large", "大字號")
                 else -> AppStrings.pick(lang, "超大号", "X-Large", "超大號")
             }
         }
         val liftShort = if (lift == 0) "0dp" else "+$lift"
+        val marginShort = "$margin"
         val fMid = when (fontScale) {
             CandidateFontScale.LARGE -> AppStrings.pick(lang, "大字", "LG", "大字")
             CandidateFontScale.EXTRA_LARGE -> AppStrings.pick(lang, "超大", "XL", "超大")
@@ -744,15 +762,33 @@ internal object ToolPanelAdjustHelper {
             return when {
                 hChanged && lChanged -> "$hLabel $liftShort"
                 hChanged && fChanged -> "$hLabel · $fMid"
-                else -> "$liftShort · $fMid"
+                hChanged && mChanged -> "$hLabel $marginShort"
+                lChanged && fChanged -> "$liftShort · $fMid"
+                lChanged && mChanged -> "$liftShort · $marginShort"
+                else -> "$marginShort · $fMid"
             }
         }
         val fTiny = if (fontScale == CandidateFontScale.EXTRA_LARGE) {
             AppStrings.pick(lang, "超", "XL", "超")
-        } else {
+        } else if (fChanged) {
             AppStrings.pick(lang, "大", "LG", "大")
+        } else {
+            ""
         }
-        return "$hLabel $liftShort $fTiny"
+        return when (changedCount) {
+            3 -> when {
+                hChanged && lChanged && fChanged -> "$hLabel $liftShort $fTiny"
+                hChanged && lChanged && mChanged -> "$hLabel $liftShort $marginShort"
+                hChanged && fChanged && mChanged -> "$hLabel $marginShort $fTiny"
+                else -> "$liftShort $marginShort $fTiny"
+            }
+            else -> buildList {
+                if (hChanged) add(hLabel)
+                if (lChanged) add(liftShort)
+                if (mChanged) add(if (isEmpty()) marginShort else "·$marginShort")
+                if (fChanged && fTiny.isNotBlank()) add(fTiny)
+            }.joinToString(" ")
+        }
     }
 }
 
@@ -761,9 +797,11 @@ private fun ToolPanelFullAdjustSubView(
     activeHeightLevel: Int,
     activeHeightScale: Float,
     activeBottomLiftDp: Int,
+    activeSideMarginDp: Int,
     activeFontScale: CandidateFontScale,
     onSelectHeightLevel: (Int) -> Unit,
     onSelectBottomLiftDp: (Int) -> Unit,
+    onSelectSideMarginDp: (Int) -> Unit,
     onSelectFontScale: (CandidateFontScale) -> Unit,
     onEnterInlineResize: () -> Unit,
     onResetAll: () -> Unit,
@@ -775,12 +813,15 @@ private fun ToolPanelFullAdjustSubView(
     val clampedLvl = activeHeightLevel.coerceIn(KeyboardMetrics.MIN_LEVEL, KeyboardMetrics.MAX_LEVEL)
     val clampedScale = KeyboardMetrics.clampHeightScale(activeHeightScale)
     val clampedLift = activeBottomLiftDp.coerceIn(KeyboardMetrics.MIN_BOTTOM_LIFT_DP, KeyboardMetrics.MAX_BOTTOM_LIFT_DP)
+    val clampedSideMargin = activeSideMarginDp.coerceIn(KeyboardMetrics.MIN_SIDE_MARGIN_DP, KeyboardMetrics.MAX_SIDE_MARGIN_DP)
     val highlightedLift = ToolPanelAdjustHelper.nearestLiftPresetDp(clampedLift)
+    val highlightedSideMargin = ToolPanelAdjustHelper.nearestSideMarginPresetDp(clampedSideMargin)
     val isAllDefault = ToolPanelAdjustHelper.isAllDefault(
         heightLevel = clampedLvl,
         bottomLiftDp = clampedLift,
         fontScale = activeFontScale,
-        heightScale = clampedScale
+        heightScale = clampedScale,
+        sideMarginDp = clampedSideMargin
     )
     val isCompactLandscape = metrics.isLandscape && metrics.scale < 0.80f
 
@@ -825,7 +866,7 @@ private fun ToolPanelFullAdjustSubView(
                     )
                 }
                 Text(
-                    text = "${KeyboardMetrics.formatHeightScalePercent(clampedScale)} · ${clampedLift}dp ›",
+                    text = "${KeyboardMetrics.formatHeightScalePercent(clampedScale)} · ${clampedLift}dp · ${clampedSideMargin}dp ›",
                     color = palette.keyTextMuted,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -861,7 +902,20 @@ private fun ToolPanelFullAdjustSubView(
             }
         }
 
-        // Row 3: Candidate Font Size + Reset
+        // Row 3: Left / Right Side Margin
+        AdjustSectionRow(label = tr("左右边距", "Side Margin", "左右邊距")) {
+            ToolPanelAdjustHelper.SIDE_MARGIN_PRESET_DPS.forEach { dpVal ->
+                val selected = highlightedSideMargin == dpVal
+                AdjustSegmentPill(
+                    text = if (dpVal == 0) tr("无", "0", "無") else "${dpVal}dp",
+                    selected = selected,
+                    onClick = { onSelectSideMarginDp(dpVal) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Row 4: Candidate Font Size + Reset
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Bottom,

@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1306,32 +1307,42 @@ fun BuiltInQwertyKeyboard(
                                     modifier = Modifier.align(Alignment.Center)
                                 )
                             } else {
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(horizontal = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    val showReturnIconOnly = !isPrimaryAction && enterActionInfo.label.equals("Return", ignoreCase = true)
-                                    if (!isPrimaryAction) {
-                                        Icon(
-                                            imageVector = TypeFreeIcons.ReturnEnter,
-                                            contentDescription = enterActionInfo.label,
-                                            tint = enterContentColor,
-                                            modifier = Modifier.size(if (showReturnIconOnly) 18.dp else 15.dp)
-                                        )
-                                    }
-                                    if (!showReturnIconOnly && enterActionInfo.label.isNotBlank()) {
-                                        Text(
-                                            text = enterActionInfo.label,
-                                            color = enterContentColor,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                    val tightEnterLabel = maxWidth < 52.dp
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .padding(horizontal = if (tightEnterLabel) 1.dp else 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(if (tightEnterLabel) 1.dp else 3.dp)
+                                    ) {
+                                        val showReturnIconOnly = !isPrimaryAction && enterActionInfo.label.equals("Return", ignoreCase = true)
+                                        if (!isPrimaryAction) {
+                                            Icon(
+                                                imageVector = TypeFreeIcons.ReturnEnter,
+                                                contentDescription = enterActionInfo.label,
+                                                tint = enterContentColor,
+                                                modifier = Modifier.size(
+                                                    when {
+                                                        showReturnIconOnly -> 18.dp
+                                                        tightEnterLabel -> 13.dp
+                                                        else -> 15.dp
+                                                    }
+                                                )
+                                            )
+                                        }
+                                        if (!showReturnIconOnly && enterActionInfo.label.isNotBlank()) {
+                                            Text(
+                                                text = enterActionInfo.label,
+                                                color = enterContentColor,
+                                                fontSize = if (tightEnterLabel) 11.sp else 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = if (tightEnterLabel) (-0.6).sp else 0.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Clip
+                                            )
+                                        }
                                     }
                                 }
                             }

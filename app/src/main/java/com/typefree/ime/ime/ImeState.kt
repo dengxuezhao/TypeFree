@@ -264,6 +264,7 @@ data class ImeUiState(
     val isInlineResizeActive: Boolean = false,
     val inlineResizePreviewHeightScale: Float = KeyboardMetrics.DEFAULT_HEIGHT_SCALE,
     val inlineResizePreviewBottomLiftDp: Int = KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP,
+    val inlineResizePreviewSideMarginDp: Int = KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP,
     val inlineResizeStageHeightDp: Int = 0,
     val inlineResizeEntryFrameHeightDp: Int = 0,
     val systemBottomInsetPx: Int = 0,

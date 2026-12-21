@@ -51,7 +51,7 @@ class V391SettingsAndOnboardingUiTest {
         )
 
         val defaultSettings = AppSettings()
-        assertFalse(KeyboardStudioV391Helper.isHeightOrBottomLiftCustomized(defaultSettings))
+        assertFalse(KeyboardStudioV391Helper.isKeyboardSizeCustomized(defaultSettings))
         assertEquals(305.dp, KeyboardMetrics.fromSettings(defaultSettings, isLandscape = false).frameHeight)
 
         // Legacy user upgrading with LIFT level 3 (24dp) and keyboardBottomLiftDp = -1:
@@ -62,7 +62,7 @@ class V391SettingsAndOnboardingUiTest {
             keyboardHeightLevel = 0,
             keyboardBottomLiftDp = -1
         )
-        assertTrue(KeyboardStudioV391Helper.isHeightOrBottomLiftCustomized(legacyLift3))
+        assertTrue(KeyboardStudioV391Helper.isKeyboardSizeCustomized(legacyLift3))
 
         val comfortWithPreservedLift = KeyboardStudioV391Helper.applyKeyHeightLevel(legacyLift3, 2)
         assertEquals(2, comfortWithPreservedLift.keyboardHeightLevel)
@@ -95,13 +95,39 @@ class V391SettingsAndOnboardingUiTest {
         assertEquals(293.dp, mCompactMaxXl.frameHeight) // 52 + 185 + 56
 
         // Reset restores default 108% + 36dp cushion state (42 + 227 + 36 = 305dp)
-        val reset = KeyboardStudioV391Helper.resetHeightAndBottomLift(comfortPlus48)
-        assertFalse(KeyboardStudioV391Helper.isHeightOrBottomLiftCustomized(reset))
+        val reset = KeyboardStudioV391Helper.resetKeyboardSizeAdjustments(comfortPlus48)
+        assertFalse(KeyboardStudioV391Helper.isKeyboardSizeCustomized(reset))
         assertEquals(KeyboardMetrics.DEFAULT_LEVEL, reset.keyboardHeightLevel)
         assertEquals(KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP, reset.keyboardBottomLiftDp)
         assertEquals(KeyboardMetrics.DEFAULT_LIFT_LEVEL, reset.keyboardLiftLevel)
         assertEquals(KeyboardHeightMode.LIFT, reset.keyboardHeightMode)
         assertEquals(305.dp, KeyboardMetrics.fromSettings(reset, isLandscape = false).frameHeight)
+        assertEquals(KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP, reset.keyboardSideMarginDp)
+    }
+
+    @Test
+    fun `KeyboardStudioV391Helper applies discrete 0_to_36dp side margins and reset restores default`() {
+        assertEquals(
+            listOf(0, 4, 8, 12, 16, 24, 36),
+            KeyboardStudioV391Helper.SIDE_MARGIN_STEP_OPTIONS_DP
+        )
+        val defaultSettings = AppSettings()
+        assertFalse(KeyboardStudioV391Helper.isKeyboardSizeCustomized(defaultSettings))
+        assertEquals("0dp", KeyboardStudioV391Helper.sideMarginOptionLabel(0))
+        assertEquals("12dp", KeyboardStudioV391Helper.sideMarginOptionLabel(12))
+
+        val inset16 = KeyboardStudioV391Helper.applySideMarginDp(defaultSettings, 16)
+        assertEquals(16, inset16.keyboardSideMarginDp)
+        assertEquals(KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP, inset16.resolvedBottomLiftDp())
+        assertTrue(KeyboardStudioV391Helper.isKeyboardSizeCustomized(inset16))
+        assertEquals(16.dp, KeyboardMetrics.fromSettings(inset16).sideMargin)
+
+        val clamped = KeyboardStudioV391Helper.applySideMarginDp(inset16, 40)
+        assertEquals(KeyboardMetrics.MAX_SIDE_MARGIN_DP, clamped.keyboardSideMarginDp)
+
+        val reset = KeyboardStudioV391Helper.resetKeyboardSizeAdjustments(clamped)
+        assertEquals(KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP, reset.keyboardSideMarginDp)
+        assertFalse(KeyboardStudioV391Helper.isKeyboardSizeCustomized(reset))
     }
 
     @Test
@@ -274,6 +300,41 @@ class V391SettingsAndOnboardingUiTest {
         assertFalse("Deferred t9LeftHandedMirror must NOT appear in KeyboardStudioScreen", studioSrc.contains("t9LeftHandedMirror"))
         assertTrue(studioSrc.contains("KeyboardMetrics.fromSettings(settings, isLandscape = false)"))
         assertTrue(studioSrc.contains("settings.candidateFontScale"))
+        assertTrue(studioSrc.contains("左右边距"))
+        assertTrue(studioSrc.contains("SettingAnchorId.KB_SIDE_MARGIN"))
+        val toolPanelSrc = File(
+            root,
+            "app/src/main/java/com/typefree/ime/ime/KeyboardToolPanel.kt"
+        ).readText()
+        assertTrue(toolPanelSrc.contains("左右边距"))
+        val keyboardSrc = File(
+            root,
+            "app/src/main/java/com/typefree/ime/ime/KeyboardScreen.kt"
+        ).readText()
+        assertTrue(
+            "Keyboard body must inset every panel by metrics.sideMargin",
+            keyboardSrc.contains("weight(1f).padding(horizontal = metrics.sideMargin)")
+        )
+        assertTrue(
+            "Floating preedit must follow the same left/right inset",
+            keyboardSrc.contains("12.dp + metrics.sideMargin")
+        )
+        val overlaySrc = File(
+            root,
+            "app/src/main/java/com/typefree/ime/ime/KeyboardInlineResizeOverlay.kt"
+        ).readText()
+        assertTrue(
+            "Inline resize outline must follow metrics.sideMargin",
+            overlaySrc.contains("padding(horizontal = sideMargin)")
+        )
+        assertTrue(
+            "Inline resize must expose left and right margin drag handles",
+            overlaySrc.contains("LEFT_MARGIN") && overlaySrc.contains("RIGHT_MARGIN")
+        )
+        assertTrue(
+            "Inline resize preview must carry arbitrary side-margin dp",
+            overlaySrc.contains("previewSideMarginDp")
+        )
         assertTrue(studioSrc.contains("settings.spaceLongPressAction"))
         assertEquals(
             "Both Xiaohe and Custom Codetable 5-key bottom row toggles must use fiveKeyBottomRowSubtitle",

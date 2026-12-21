@@ -190,6 +190,27 @@ object SettingsSearchCatalog {
             )
         ),
         SettingsSearchEntry(
+            id = "kb_side_margin",
+            titleZh = "左右边距",
+            titleEn = "Side Margin",
+            titleTw = "左右邊距",
+            subtitleZh = "0–36dp 左右留白内收按键，所有面板同步生效",
+            subtitleEn = "Inset keys 0–36dp from the left and right edges across all panels",
+            subtitleTw = "0–36dp 左右留白內收按鍵，所有面板同步生效",
+            breadcrumbZh = "键盘 › 方案 › 尺寸与候选字号",
+            breadcrumbEn = "Keyboard › Schemes › Size",
+            breadcrumbTw = "鍵盤 › 方案 › 尺寸與候選字號",
+            keywords = listOf(
+                "左右边距", "边距", "左右留白", "侧边距", "内收",
+                "zybj", "bj", "margin", "inset", "side"
+            ),
+            target = SettingsSearchTarget(
+                tab = AppDestinations.TAB_KEYBOARD,
+                keyboardSubTab = AppDestinations.SUBTAB_KB_SCHEME,
+                anchorId = SettingAnchorId.KB_SIDE_MARGIN
+            )
+        ),
+        SettingsSearchEntry(
             id = "kb_fuzzy_pinyin",
             titleZh = "模糊音（平翘舌 / 前后鼻音）",
             titleEn = "Fuzzy Pinyin (Retroflex & Nasals)",

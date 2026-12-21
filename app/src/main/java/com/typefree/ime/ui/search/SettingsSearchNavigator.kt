@@ -52,11 +52,12 @@ enum class SettingAnchorId {
     HOME_FLOATING_BUBBLE,
     HOME_INSIGHTS_OVERVIEW,
 
-    // Keyboard -> Schemes (22)
+    // Keyboard -> Schemes (23)
     KB_INPUT_SCHEME,
     KB_CANDIDATE_FONT,
     KB_HEIGHT_SCALE,
     KB_BOTTOM_LIFT,
+    KB_SIDE_MARGIN,
     KB_FUZZY_PINYIN,
     KB_SPACE_LONG_PRESS,
     KB_LANGUAGE_KEY_ALIGNMENT,

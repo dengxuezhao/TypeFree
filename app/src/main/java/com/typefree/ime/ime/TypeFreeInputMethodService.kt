@@ -983,6 +983,7 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
         val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
         val resolvedBottomLiftDp = settings.resolvedBottomLiftDp()
+        val resolvedSideMarginDp = settings.resolvedSideMarginDp()
         val screenWidthDp = configuration.screenWidthDp
         val screenHeightDp = configuration.screenHeightDp
         val systemFontScale = configuration.fontScale
@@ -990,6 +991,7 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
             settings.keyboardHeightLevel,
             settings.keyboardHeightScale,
             resolvedBottomLiftDp,
+            resolvedSideMarginDp,
             settings.qwertyShowNumberRow,
             settings.candidateFontScale,
             isLandscape,
@@ -998,7 +1000,8 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
             systemFontScale,
             uiState.isInlineResizeActive,
             uiState.inlineResizePreviewHeightScale,
-            uiState.inlineResizePreviewBottomLiftDp
+            uiState.inlineResizePreviewBottomLiftDp,
+            uiState.inlineResizePreviewSideMarginDp
         ) {
             if (uiState.isInlineResizeActive) {
                 KeyboardMetrics.resolve(
@@ -1010,7 +1013,8 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
                     screenWidthDp = screenWidthDp,
                     systemFontScale = systemFontScale,
                     screenHeightDp = screenHeightDp,
-                    heightScaleOverride = uiState.inlineResizePreviewHeightScale
+                    heightScaleOverride = uiState.inlineResizePreviewHeightScale,
+                    sideMarginDp = uiState.inlineResizePreviewSideMarginDp
                 )
             } else {
                 KeyboardMetrics.fromSettings(
@@ -1163,11 +1167,16 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
             is ImeUiAction.SelectKeyboardHeightMode -> selectKeyboardHeightMode(action.mode)
             is ImeUiAction.SelectKeyboardLiftLevel -> selectKeyboardLiftLevel(action.liftLevel)
             is ImeUiAction.SelectKeyboardBottomLiftDp -> selectKeyboardBottomLiftDp(action.bottomLiftDp)
+            is ImeUiAction.SelectKeyboardSideMarginDp -> selectKeyboardSideMarginDp(action.sideMarginDp)
             is ImeUiAction.SelectCandidateFontScale -> selectCandidateFontScale(action.scale)
             ImeUiAction.ResetKeyboardAdjustments -> resetKeyboardAdjustments()
             ImeUiAction.EnterInlineKeyboardResize -> enterInlineKeyboardResize()
             ImeUiAction.OpenTopBarAdjust -> openTopBarAdjust()
-            is ImeUiAction.UpdateInlineResizePreview -> updateInlineResizePreview(action.heightScale, action.bottomLiftDp)
+            is ImeUiAction.UpdateInlineResizePreview -> updateInlineResizePreview(
+                action.heightScale,
+                action.bottomLiftDp,
+                action.sideMarginDp
+            )
             ImeUiAction.ResetInlineKeyboardResizePreview -> resetInlineResizePreview()
             ImeUiAction.CancelInlineKeyboardResize -> cancelInlineKeyboardResize()
             ImeUiAction.ConfirmInlineKeyboardResize -> confirmInlineKeyboardResize()
@@ -2462,6 +2471,16 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
         requestRefreshImeInsets()
     }
 
+    private fun selectKeyboardSideMarginDp(sideMarginDp: Int) {
+        val clampedDp = sideMarginDp.coerceIn(
+            KeyboardMetrics.MIN_SIDE_MARGIN_DP,
+            KeyboardMetrics.MAX_SIDE_MARGIN_DP
+        )
+        performKeyFeedback(strong = false)
+        repository.updateSettings { it.copy(keyboardSideMarginDp = clampedDp) }
+        requestRefreshImeInsets()
+    }
+
     private fun selectCandidateFontScale(scale: CandidateFontScale) {
         performKeyFeedback(strong = false)
         repository.updateSettings { it.copy(candidateFontScale = scale) }
@@ -2477,6 +2496,7 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
                 keyboardHeightScale = -1f,
                 keyboardLiftLevel = KeyboardMetrics.DEFAULT_LIFT_LEVEL,
                 keyboardBottomLiftDp = KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP,
+                keyboardSideMarginDp = KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP,
                 candidateFontScale = CandidateFontScale.STANDARD
             )
         }
@@ -2538,6 +2558,7 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
         val settingsSnap = repository.settings.value
         val currentScale = settingsSnap.resolvedHeightScale()
         val currentLiftDp = settingsSnap.resolvedBottomLiftDp()
+        val currentSideMarginDp = settingsSnap.resolvedSideMarginDp()
         val entryMetrics = KeyboardMetrics.fromSettings(
             settings = settingsSnap,
             isLandscape = isLandscape,
@@ -2576,6 +2597,7 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
                 isInlineResizeActive = true,
                 inlineResizePreviewHeightScale = currentScale,
                 inlineResizePreviewBottomLiftDp = currentLiftDp,
+                inlineResizePreviewSideMarginDp = currentSideMarginDp,
                 inlineResizeStageHeightDp = stageHeightDp,
                 inlineResizeEntryFrameHeightDp = kotlin.math.round(entryMetrics.frameHeight.value).toInt()
             )
@@ -2583,24 +2605,30 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
         requestRefreshImeInsets()
     }
 
-    private fun updateInlineResizePreview(heightScale: Float, bottomLiftDp: Int) {
+    private fun updateInlineResizePreview(heightScale: Float, bottomLiftDp: Int, sideMarginDp: Int) {
         if (!_imeState.value.isInlineResizeActive) return
         val clampedScale = KeyboardMetrics.clampHeightScale(heightScale)
         val clampedLift = bottomLiftDp.coerceIn(
             KeyboardMetrics.MIN_BOTTOM_LIFT_DP,
             KeyboardMetrics.MAX_BOTTOM_LIFT_DP
         )
+        val clampedMargin = sideMarginDp.coerceIn(
+            KeyboardMetrics.MIN_SIDE_MARGIN_DP,
+            KeyboardMetrics.MAX_SIDE_MARGIN_DP
+        )
         _imeState.update { prev ->
             if (!prev.isInlineResizeActive) prev
             else if (
                 kotlin.math.abs(prev.inlineResizePreviewHeightScale - clampedScale) < 0.0005f &&
-                prev.inlineResizePreviewBottomLiftDp == clampedLift
+                prev.inlineResizePreviewBottomLiftDp == clampedLift &&
+                prev.inlineResizePreviewSideMarginDp == clampedMargin
             ) {
                 prev
             } else {
                 prev.copy(
                     inlineResizePreviewHeightScale = clampedScale,
-                    inlineResizePreviewBottomLiftDp = clampedLift
+                    inlineResizePreviewBottomLiftDp = clampedLift,
+                    inlineResizePreviewSideMarginDp = clampedMargin
                 )
             }
         }
@@ -2612,7 +2640,8 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
             if (!it.isInlineResizeActive) it
             else it.copy(
                 inlineResizePreviewHeightScale = KeyboardMetrics.DEFAULT_HEIGHT_SCALE,
-                inlineResizePreviewBottomLiftDp = KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP
+                inlineResizePreviewBottomLiftDp = KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP,
+                inlineResizePreviewSideMarginDp = KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP
             )
         }
     }
@@ -2626,6 +2655,7 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
                 isInlineResizeActive = false,
                 inlineResizePreviewHeightScale = settingsSnap.resolvedHeightScale(),
                 inlineResizePreviewBottomLiftDp = settingsSnap.resolvedBottomLiftDp(),
+                inlineResizePreviewSideMarginDp = settingsSnap.resolvedSideMarginDp(),
                 inlineResizeStageHeightDp = 0,
                 inlineResizeEntryFrameHeightDp = 0
             )
@@ -2641,6 +2671,10 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
             KeyboardMetrics.MIN_BOTTOM_LIFT_DP,
             KeyboardMetrics.MAX_BOTTOM_LIFT_DP
         )
+        val finalSideMargin = snap.inlineResizePreviewSideMarginDp.coerceIn(
+            KeyboardMetrics.MIN_SIDE_MARGIN_DP,
+            KeyboardMetrics.MAX_SIDE_MARGIN_DP
+        )
         val nearestLevel = KeyboardMetrics.nearestLevelForScale(finalScale)
         val nearestLiftLevel = (finalLift / 8).coerceIn(
             KeyboardMetrics.MIN_LIFT_LEVEL,
@@ -2652,7 +2686,8 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
                 keyboardHeightScale = finalScale,
                 keyboardHeightLevel = nearestLevel,
                 keyboardLiftLevel = nearestLiftLevel,
-                keyboardBottomLiftDp = finalLift
+                keyboardBottomLiftDp = finalLift,
+                keyboardSideMarginDp = finalSideMargin
             )
         }
         _imeState.update {
@@ -2663,6 +2698,7 @@ class TypeFreeInputMethodService : ComposeInputMethodService(), ImeHostCallbacks
                 isInlineResizeActive = false,
                 inlineResizePreviewHeightScale = finalScale,
                 inlineResizePreviewBottomLiftDp = finalLift,
+                inlineResizePreviewSideMarginDp = finalSideMargin,
                 inlineResizeStageHeightDp = 0,
                 inlineResizeEntryFrameHeightDp = 0
             )

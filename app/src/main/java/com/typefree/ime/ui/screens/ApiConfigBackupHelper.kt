@@ -73,6 +73,7 @@ object ApiConfigBackupHelper {
         "keyboardHeightMode",
         "keyboardLiftLevel",
         "keyboardBottomLiftDp",
+        "keyboardSideMarginDp",
         "candidateFontScale",
         "oneHandedMode",
         "t9LeftHandedMirror",
@@ -998,6 +999,16 @@ object ApiConfigBackupHelper {
                 else -> existingSettings.keyboardBottomLiftDp
             }
 
+            val rawImportedSideMarginDp = rootObj.optLong("keyboardSideMarginDp")?.toInt()
+            val mergedSideMarginDp = if (rawImportedSideMarginDp != null) {
+                rawImportedSideMarginDp.coerceIn(
+                    com.typefree.ime.ime.KeyboardMetrics.MIN_SIDE_MARGIN_DP,
+                    com.typefree.ime.ime.KeyboardMetrics.MAX_SIDE_MARGIN_DP
+                )
+            } else {
+                existingSettings.keyboardSideMarginDp
+            }
+
             val mergedCandidateFontScale = rootObj.optString("candidateFontScale")?.let { rawScale ->
                 CandidateFontScale.entries.firstOrNull { it.name.equals(rawScale, ignoreCase = true) }
             } ?: existingSettings.candidateFontScale
@@ -1142,6 +1153,7 @@ object ApiConfigBackupHelper {
                 keyboardHeightMode = mergedHeightMode,
                 keyboardLiftLevel = mergedLiftLevel,
                 keyboardBottomLiftDp = mergedBottomLiftDp,
+                keyboardSideMarginDp = mergedSideMarginDp,
                 candidateFontScale = mergedCandidateFontScale,
                 oneHandedMode = mergedOneHandedMode,
                 t9LeftHandedMirror = mergedT9LeftHandedMirror,

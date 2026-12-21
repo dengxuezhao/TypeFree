@@ -1004,6 +1004,7 @@ data class AppSettings(
     val keyboardHeightMode: KeyboardHeightMode = KeyboardHeightMode.LIFT, // 统一底部垫高体系（0/8/16/24/32dp）
     val keyboardLiftLevel: Int = 0, // 垫高档位 0..4 → 0 / 8 / 16 / 24 / 32dp（仅兼容旧版迁移）
     val keyboardBottomLiftDp: Int = 36, // 底部垫高 0..64dp，默认 36dp（对齐 KeyboardMetrics.DEFAULT_BOTTOM_LIFT_DP）；< 0 表示未显式设置，自动从 keyboardHeightMode + keyboardLiftLevel 迁移至 0..64dp
+    val keyboardSideMarginDp: Int = 0, // 左右边距 0..36dp，默认 0dp（对齐 KeyboardMetrics.DEFAULT_SIDE_MARGIN_DP）
     val candidateFontScale: CandidateFontScale = CandidateFontScale.STANDARD,
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     val t9LeftHandedMirror: Boolean = false,
@@ -1224,6 +1225,16 @@ data class AppSettings(
             }
             legacyDp.coerceIn(0, maxLift)
         }
+    }
+
+    /**
+     * Resolves effective left/right keyboard inset (`0..36` dp).
+     */
+    fun resolvedSideMarginDp(): Int {
+        return keyboardSideMarginDp.coerceIn(
+            com.typefree.ime.ime.KeyboardMetrics.MIN_SIDE_MARGIN_DP,
+            com.typefree.ime.ime.KeyboardMetrics.MAX_SIDE_MARGIN_DP
+        )
     }
 }
 
