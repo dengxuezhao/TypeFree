@@ -16,8 +16,10 @@ import androidx.core.content.ContextCompat
 import com.typefree.ime.data.HistoryRetention
 import com.typefree.ime.diagnostics.ImeDiagnosticLogger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -743,6 +745,14 @@ class WavAudioRecorder private constructor(
             AudioDeviceInfo.TYPE_LINE_ANALOG,
             AudioDeviceInfo.TYPE_LINE_DIGITAL -> "WIRED"
             else -> "UNKNOWN"
+        }
+    }
+
+    internal fun cancelOnServiceDestroy(scope: CoroutineScope) {
+        // Enter the protected block before onDestroy cancels the scope. The child stays
+        // attached to the service job, and cancelRecording still does all cleanup on IO.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) { cancelRecording() }
         }
     }
 
