@@ -869,9 +869,9 @@ private fun KeyboardSchemeAndLayoutPane(
                     SchemeGridOptionTile(
                         title = tr("双拼输入", "Shuangpin", "雙拼輸入"),
                         subtitle = if (isDoublePinyinSelected) {
-                            tr("当前：$dpShort · 6 种键位", "Active: $dpShort · 6 layouts", "目前：$dpShort · 6 種鍵位")
+                            tr("当前：$dpShort · 7 种键位", "Active: $dpShort · 7 layouts", "目前：$dpShort · 7 種鍵位")
                         } else {
-                            tr("6 种主流双拼键位", "6 Shuangpin layouts", "6 種主流雙拼鍵位")
+                            tr("7 种主流双拼键位", "7 Shuangpin layouts", "7 種主流雙拼鍵位")
                         },
                         selected = isDoublePinyinSelected,
                         onClick = { onSwitchScheme(InputScheme.RIME_DOUBLE_PINYIN_FLYPY) },
@@ -2604,9 +2604,9 @@ private fun KeyboardSchemeAndLayoutPane(
                     )
                     Text(
                         text = tr(
-                            "6 种主流键位共用雾凇词库，点选后立即生效",
-                            "All 6 layouts share the Rime-Ice lexicon and apply immediately",
-                            "6 種主流鍵位共用霧凇詞庫，點選後立即生效"
+                            "7 种主流键位共用雾凇词库，点选后立即生效",
+                            "All 7 layouts share the Rime-Ice lexicon and apply immediately",
+                            "7 種主流鍵位共用霧凇詞庫，點選後立即生效"
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2624,10 +2624,13 @@ private fun KeyboardSchemeAndLayoutPane(
                             val selectedDp = settings.doublePinyinLayout == layout
                             val baseLabel = AppStrings.doublePinyinLayoutLabel(layout, appLang)
                             val rowTitle = if (layout.usesSemicolonKey) "$baseLabel (;)" else baseLabel
-                            val rowSubtitle = if (layout.usesSemicolonKey) {
-                                tr("自动补 L 右侧「;」键（27 键）", "Auto ';' key on Row 2 (27-key)", "自動補 L 右側「;」鍵（27 鍵）")
-                            } else {
-                                tr("标准 26 键 · 共用雾凇词库", "Standard 26-key · Shared lexicon", "標準 26 鍵 · 共用霧凇詞庫")
+                            val rowSubtitle = when {
+                                layout.usesSemicolonKey ->
+                                    tr("自动补 L 右侧「;」键（27 键）", "Auto ';' key on Row 2 (27-key)", "自動補 L 右側「;」鍵（27 鍵）")
+                                layout.usesDualKeyGrid ->
+                                    tr("中文每键两个字母，英文恢复 26 键", "Two letters per key in Chinese, 26-key in English", "中文每鍵兩個字母，英文恢復 26 鍵")
+                                else ->
+                                    tr("标准 26 键 · 共用雾凇词库", "Standard 26-key · Shared lexicon", "標準 26 鍵 · 共用霧凇詞庫")
                             }
                             SubSchemeSheetRadioRow(
                                 title = rowTitle,

@@ -263,7 +263,21 @@ enum class DoublePinyinLayout(
         shortZhTw = "紫光",
         usesSemicolonKey = true,
         cnEnDictAsset = "en_dicts/cn_en_ziguang.txt"
+    ),
+    FLYPY_DUAL_KEY(
+        rimeSchemaId = "double_pinyin_flypy_14key",
+        labelZhCn = "小鹤双键（14 键）",
+        shortZhCn = "小鹤双键",
+        labelEn = "Flypy 14-Key",
+        shortEn = "Flypy 14",
+        labelZhTw = "小鶴雙鍵（14 鍵）",
+        shortZhTw = "小鶴雙鍵",
+        usesSemicolonKey = false,
+        cnEnDictAsset = "en_dicts/cn_en_flypy.txt"
     );
+
+    /** Chinese mode merges adjacent letter pairs into 14 wide keys (`QW ER TY …`); English stays 26-key. */
+    val usesDualKeyGrid: Boolean get() = this == FLYPY_DUAL_KEY
 
     val schemaFileName: String get() = "$rimeSchemaId.schema.yaml"
 

@@ -1,0 +1,115 @@
+# Rime schema - 雾凇拼音 · 小鹤双键 14 键（由 double_pinyin_flypy 折叠而来）
+# encoding: utf-8
+
+schema:
+  schema_id: double_pinyin_flypy_14key
+  name: 小鹤双键（14 键）
+  version: "2026-06-30"
+  author:
+    - Dvel
+  description: |
+    雾凇拼音 - 小鹤双键（每键两个字母）
+    https://github.com/iDvel/rime-ice
+
+switches:
+  - name: ascii_mode
+    reset: 0
+    states: [ 中, Ａ ]
+  - name: ascii_punct
+    reset: 0
+    states: [ ¥, $ ]
+  - name: traditionalization
+    reset: 0
+    states: [ 简, 繁 ]
+
+engine:
+  processors:
+    - predictor
+    - ascii_composer
+    - recognizer
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - ascii_segmentor
+    - matcher
+    - abc_segmentor
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - predict_translator
+    - punct_translator
+    - script_translator
+  filters:
+    - simplifier@traditionalize
+    - uniquifier
+
+traditionalize:
+  option_name: traditionalization
+  opencc_config: s2t.json
+  tips: none
+
+predictor:
+  db: predict.db
+  max_candidates: 8
+  max_iterations: 1
+
+translator:
+  dictionary: rime_ice
+  prism: double_pinyin_flypy_14key
+  enable_user_dict: true
+  enable_word_completion: true
+  enable_completion: true
+  enable_sentence: true
+  max_sentences: 1
+  initial_quality: 1.2
+
+speller:
+  alphabet: qetuoadgjlzcbm
+  initials: qetuoadgjlzcbm
+  delimiter: " '"
+  algebra:
+    - erase/^xx$/
+    - derive/^([jqxy])u$/$1v/
+    - derive/^([aoe])([ioun])$/$1$1$2/
+    - xform/^([aoe])(ng)?$/$1$1$2/
+    - xform/iu$/Ⓠ/
+    - xform/(.)ei$/$1Ⓦ/
+    - xform/uan$/Ⓡ/
+    - xform/[uv]e$/Ⓣ/
+    - xform/un$/Ⓨ/
+    - xform/^sh/Ⓤ/
+    - xform/^ch/Ⓘ/
+    - xform/^zh/Ⓥ/
+    - xform/uo$/Ⓞ/
+    - xform/ie$/Ⓟ/
+    - xform/(.)i?ong$/$1Ⓢ/
+    - xform/ing$|uai$/Ⓚ/
+    - xform/(.)ai$/$1Ⓓ/
+    - xform/(.)en$/$1Ⓕ/
+    - xform/(.)eng$/$1Ⓖ/
+    - xform/[iu]ang$/Ⓛ/
+    - xform/(.)ang$/$1Ⓗ/
+    - xform/ian$/Ⓜ/
+    - xform/(.)an$/$1Ⓙ/
+    - xform/(.)ou$/$1Ⓩ/
+    - xform/[iu]a$/Ⓧ/
+    - xform/iao$/Ⓝ/
+    - xform/(.)ao$/$1Ⓒ/
+    - xform/ui$/Ⓥ/
+    - xform/in$/Ⓑ/
+    - xlit/ⓆⓌⓇⓉⓎⓊⒾⓄⓅⓈⒹⒻⒼⒽⒿⓀⓁⓏⓍⒸⓋⒷⓃⓂ/qwrtyuiopsdfghjklzxcvbnm/
+    # 14 键折叠：QW ER TY UI OP / AS DF GH JK L / ZX CV BN M，每键取首字母
+    - xlit/qwertyuiopasdfghjklzxcvbnm/qqeettuuooaaddggjjlzzccbbm/
+
+punctuator:
+  import_preset: default
+
+key_binder:
+  import_preset: default
+
+recognizer:
+  import_preset: default
