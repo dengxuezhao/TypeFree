@@ -113,6 +113,7 @@ object ApiConfigBackupHelper {
         "nineGridLeftRailSymbols",
         "flypyPeriodHoldTempShuangpin",
         "inlinePreeditEnabled",
+        "hidePreeditCapsule",
         "qwertySpaceLeftCnSymbol",
         "qwertySpaceLeftEnSymbol",
         "qwertySpaceRightCnSymbol",
@@ -1281,6 +1282,8 @@ object ApiConfigBackupHelper {
                     ?: existingSettings.topBarShowAiTextLabels,
                 inlinePreeditEnabled = rootObj.optBoolean("inlinePreeditEnabled")
                     ?: existingSettings.inlinePreeditEnabled,
+                hidePreeditCapsule = rootObj.optBoolean("hidePreeditCapsule")
+                    ?: existingSettings.hidePreeditCapsule,
                 qwertySpaceLeftCnSymbol = rootObj.optString("qwertySpaceLeftCnSymbol")
                     ?.trim()?.take(4) ?: existingSettings.qwertySpaceLeftCnSymbol,
                 qwertySpaceLeftEnSymbol = rootObj.optString("qwertySpaceLeftEnSymbol")
