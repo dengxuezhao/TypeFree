@@ -198,7 +198,7 @@ fun KeyboardScreen(
                 modifier = Modifier.fillMaxWidth().height(KeyboardMetrics.FLOATING_PREEDIT_OVERHANG_DP.dp).padding(start = 12.dp, end = 12.dp, bottom = 2.dp),
                 contentAlignment = Alignment.BottomStart
             ) {
-                if (isActiveQwertyGrid && uiState.isFlypyComposing && !uiState.isInlinePreeditActiveInHost) {
+                if (isActiveQwertyGrid && uiState.isFlypyComposing && !uiState.isInlinePreeditActiveInHost && !settings.hidePreeditCapsule) {
                     FloatingPreeditCapsule(uiState.flypyComposingCode, uiState.preeditDisplay, uiState.activeInputScheme)
                 }
             }

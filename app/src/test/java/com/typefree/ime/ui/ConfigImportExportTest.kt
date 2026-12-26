@@ -54,6 +54,7 @@ class ConfigImportExportTest {
             fixedCandidateOrder = false,
             predictionEnabled = false,
             aiCompletionEnabled = true,
+            hidePreeditCapsule = true,
             dictionary = listOf(
                 DictionaryEntry(term = "TypeFree", wrongVariants = "太普利斯", note = "产品名")
             )
@@ -78,6 +79,7 @@ class ConfigImportExportTest {
         assertEquals(false, imported.fixedCandidateOrder)
         assertFalse(imported.predictionEnabled)
         assertTrue(imported.aiCompletionEnabled)
+        assertTrue(imported.hidePreeditCapsule)
         assertEquals(1, imported.dictionary.size)
         assertEquals("TypeFree", imported.dictionary.first().term)
     }

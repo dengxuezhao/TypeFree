@@ -1067,6 +1067,7 @@ data class AppSettings(
     val nineGridLeftRailSymbols: List<String>? = null,
     /** Embed active typing preedit directly in host input box via `setComposingText` and hide keyboard floating capsule (auto-falls back on incompatible hosts). */
     val inlinePreeditEnabled: Boolean = false,
+    val hidePreeditCapsule: Boolean = false,
     /** Optional custom tap symbols for space-left (comma) and space-right (period) keys; blank = default `，/,` and `。/.`. */
     val qwertySpaceLeftCnSymbol: String = "",
     val qwertySpaceLeftEnSymbol: String = "",

@@ -2308,6 +2308,21 @@ private fun KeyboardSchemeAndLayoutPane(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
 
             PreferenceSwitchRow(
+                title = tr("隐藏悬浮编码条", "Hide Preedit Capsule", "隱藏懸浮編碼條"),
+                subtitle = tr(
+                    "打字时不在键盘上方显示拼音或编码，只看候选词",
+                    "Show candidates only, without the pinyin/code capsule above the keyboard",
+                    "打字時不在鍵盤上方顯示拼音或編碼，只看候選詞"
+                ),
+                checked = settings.hidePreeditCapsule,
+                onCheckedChange = { enabled ->
+                    repository.updateSettings { it.copy(hidePreeditCapsule = enabled) }
+                }
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+            PreferenceSwitchRow(
                 title = tr(
                     "顶栏最右侧显示「收起键盘」按钮",
                     "Show Hide-Keyboard Button on Top Bar",
