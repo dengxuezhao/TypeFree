@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -255,6 +256,11 @@ private val ALPHA_ROW_1 = listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p
 private val ALPHA_ROW_2 = listOf("a", "s", "d", "f", "g", "h", "j", "k", "l")
 private val ALPHA_ROW_3 = listOf("z", "x", "c", "v", "b", "n", "m")
 
+// 14-key cells: both letters are printed on the keycap; the first one is sent to Rime, whose schema folds each pair.
+internal val DUAL_KEY_ROW_1 = listOf("qw", "er", "ty", "ui", "op")
+internal val DUAL_KEY_ROW_2 = listOf("as", "df", "gh", "jk", "l")
+internal val DUAL_KEY_ROW_3 = listOf("zx", "cv", "bn", "m")
+
 private val NUM_ROW_1 = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
 private val NUM_ROW_2 = listOf("@", "#", "$", "%", "*", "-", "+", "(", ")", "/")
 private val NUM_ROW_3 = listOf(";", "=", "？", "！", ":", "\"", "'")
@@ -294,6 +300,17 @@ object BuiltInQwertyHelper {
             isFlypyChineseMode &&
             activeInputScheme == InputScheme.RIME_DOUBLE_PINYIN_FLYPY &&
             doublePinyinLayout.usesSemicolonKey
+    }
+
+    /** Returns `true` when the letter rows should render as 14 merged keys; English mode keeps the 26-key grid. */
+    fun shouldShowDualKeyGrid(
+        isFlypyChineseMode: Boolean,
+        activeInputScheme: InputScheme,
+        doublePinyinLayout: DoublePinyinLayout
+    ): Boolean {
+        return isFlypyChineseMode &&
+            activeInputScheme == InputScheme.RIME_DOUBLE_PINYIN_FLYPY &&
+            doublePinyinLayout.usesDualKeyGrid
     }
 }
 
@@ -593,11 +610,12 @@ fun BuiltInQwertyKeyboard(
                         ch: String,
                         modifier: Modifier,
                         visualWidthFraction: Float = 1f,
-                        visualAlignment: Alignment = Alignment.Center
+                        visualAlignment: Alignment = Alignment.Center,
+                        keycapLabel: String? = null
                     ) {
                         // Chinese mode shows uppercase keycaps (standard desktop/mobile IME convention) while
                         // still committing lowercase code unless Shift is active; English mode follows Shift state.
-                        val keycapDisplay = if (showUppercaseKeycap) ch.uppercase() else ch
+                        val keycapDisplay = keycapLabel ?: if (showUppercaseKeycap) ch.uppercase() else ch
                         val commitText = if (isUpperCase) ch.uppercase() else ch
                         val keyChar = ch.first()
                         val swipeBinding = effectiveGestureProfile.resolveSwipeUp(keyChar)
@@ -652,6 +670,25 @@ fun BuiltInQwertyKeyboard(
                         )
                     }
 
+                    @Composable
+                    fun RowScope.DualKeyCells(cells: List<String>, cellWeight: Float) {
+                        cells.forEach { cell ->
+                            AlphaLetterKey(
+                                ch = cell.take(1),
+                                keycapLabel = cell.uppercase().toList().joinToString(" "),
+                                modifier = Modifier
+                                    .weight(cellWeight)
+                                    .fillMaxHeight()
+                            )
+                        }
+                    }
+
+                    val showDualKeyGrid = BuiltInQwertyHelper.shouldShowDualKeyGrid(
+                        isFlypyChineseMode = isFlypyChineseMode,
+                        activeInputScheme = activeInputScheme,
+                        doublePinyinLayout = doublePinyinLayout
+                    )
+
                     // Row 1: 10 uniform 1.0f cells (total = 10.0f) -> q w e r t y u i o p
                     Row(
                         modifier = Modifier
@@ -659,13 +696,17 @@ fun BuiltInQwertyKeyboard(
                             .weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        ALPHA_ROW_1.forEach { ch ->
-                            AlphaLetterKey(
-                                ch = ch,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
+                        if (showDualKeyGrid) {
+                            DualKeyCells(DUAL_KEY_ROW_1, cellWeight = 2f)
+                        } else {
+                            ALPHA_ROW_1.forEach { ch ->
+                                AlphaLetterKey(
+                                    ch = ch,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
                         }
                     }
 
@@ -685,7 +726,9 @@ fun BuiltInQwertyKeyboard(
                             .weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        if (showSemicolonKey) {
+                        if (showDualKeyGrid) {
+                            DualKeyCells(DUAL_KEY_ROW_2, cellWeight = 2f)
+                        } else if (showSemicolonKey) {
                             ALPHA_ROW_2.forEach { ch ->
                                 AlphaLetterKey(
                                     ch = ch,
@@ -780,13 +823,17 @@ fun BuiltInQwertyKeyboard(
                             }
                         )
 
-                        ALPHA_ROW_3.forEach { ch ->
-                            AlphaLetterKey(
-                                ch = ch,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
+                        if (showDualKeyGrid) {
+                            DualKeyCells(DUAL_KEY_ROW_3, cellWeight = 1.75f)
+                        } else {
+                            ALPHA_ROW_3.forEach { ch ->
+                                AlphaLetterKey(
+                                    ch = ch,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                )
+                            }
                         }
 
                         QwertyRepeatingBackspaceKey(

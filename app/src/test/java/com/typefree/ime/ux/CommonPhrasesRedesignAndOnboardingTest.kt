@@ -189,7 +189,7 @@ class CommonPhrasesRedesignAndOnboardingTest {
         }
 
         // All 6 Double Pinyin layouts share rime_ice + octagram grammar schema patch list
-        assertEquals(6, DoublePinyinLayout.entries.size)
+        assertEquals(7, DoublePinyinLayout.entries.size)
         DoublePinyinLayout.entries.forEach { layout ->
             assertTrue(
                 "DoublePinyinLayout ${layout.name} (${layout.rimeSchemaId}) must be in ALL_SCHEMA_IDS",

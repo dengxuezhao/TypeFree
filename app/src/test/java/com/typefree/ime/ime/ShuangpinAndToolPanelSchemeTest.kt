@@ -109,13 +109,13 @@ class ShuangpinAndToolPanelSchemeTest {
     }
 
     @Test
-    fun `All 6 built-in Shuangpin schemas and cn_en tables exist with valid speller alphabet`() {
+    fun `All 7 built-in Shuangpin schemas and cn_en tables exist with valid speller alphabet`() {
         val assetRoot = listOf(
             File("src/main/assets/rime"),
             File("app/src/main/assets/rime")
         ).first { it.isDirectory }
 
-        assertEquals(6, DoublePinyinLayout.entries.size)
+        assertEquals(7, DoublePinyinLayout.entries.size)
         for (layout in DoublePinyinLayout.entries) {
             val schemaFile = File(assetRoot, layout.schemaFileName)
             val cnEnFile = File(assetRoot, layout.cnEnDictAsset)
@@ -136,6 +136,38 @@ class ShuangpinAndToolPanelSchemeTest {
             )
             assertFalse("Semicolon must never be in initials for ${layout.name}", initialsLine.contains(";"))
         }
+    }
+
+    @Test
+    fun `Dual-key grid shows only for its layout in Chinese mode`() {
+        fun shown(chinese: Boolean, scheme: InputScheme, layout: DoublePinyinLayout) =
+            BuiltInQwertyHelper.shouldShowDualKeyGrid(chinese, scheme, layout)
+
+        val shuangpin = InputScheme.RIME_DOUBLE_PINYIN_FLYPY
+        assertTrue(shown(true, shuangpin, DoublePinyinLayout.FLYPY_DUAL_KEY))
+        assertFalse("English must fall back to 26-key", shown(false, shuangpin, DoublePinyinLayout.FLYPY_DUAL_KEY))
+        assertFalse(shown(true, InputScheme.RIME_PINYIN, DoublePinyinLayout.FLYPY_DUAL_KEY))
+        assertFalse(shown(true, shuangpin, DoublePinyinLayout.FLYPY))
+    }
+
+    @Test
+    fun `Dual-key cells cover all letters and match the schema folding rule`() {
+        val cells = DUAL_KEY_ROW_1 + DUAL_KEY_ROW_2 + DUAL_KEY_ROW_3
+        assertEquals(14, cells.size)
+        assertEquals(('a'..'z').toList(), cells.flatMap { it.toList() }.sorted())
+
+        val schema = listOf(File("src/main/assets/rime"), File("app/src/main/assets/rime"))
+            .first { it.isDirectory }
+            .resolve(DoublePinyinLayout.FLYPY_DUAL_KEY.schemaFileName)
+            .readText(Charsets.UTF_8)
+        val (from, to) = schema.lines().last { it.trim().startsWith("- xlit/") }.split("/").let { it[1] to it[2] }
+        for (cell in cells) {
+            for (letter in cell) {
+                assertEquals("$letter must fold onto ${cell.first()}", cell.first(), to[from.indexOf(letter)])
+            }
+        }
+        val alphabet = schema.lines().first { it.trim().startsWith("alphabet:") }.substringAfter(":").trim()
+        assertEquals(cells.map { it.first() }.sorted(), alphabet.toList().sorted())
     }
 
     @Test
