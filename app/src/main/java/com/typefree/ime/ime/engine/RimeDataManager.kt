@@ -3659,6 +3659,11 @@ class RimeDataManager(
                 return true
             }
         }
+        if (!File(sharedDir, T9_DICT_RELATIVE_PATH).isFile ||
+            !File(sharedDir, T9_BASE_DICT_RELATIVE_PATH).isFile
+        ) {
+            return true
+        }
 
         val defaultYaml = File(sharedDir, "default.yaml")
         if (defaultYaml.exists()) {
@@ -3896,6 +3901,8 @@ class RimeDataManager(
 
     companion object {
         const val BASE_DICT_RELATIVE_PATH = "cn_dicts/base.dict.yaml"
+        const val T9_DICT_RELATIVE_PATH = "t9_ice.dict.yaml"
+        const val T9_BASE_DICT_RELATIVE_PATH = "cn_dicts/t9_base.dict.yaml"
         const val CHAR_DICT_RELATIVE_PATH = "cn_dicts/8105.dict.yaml"
         const val EXT_DICT_RELATIVE_PATH = "cn_dicts/ext.dict.yaml"
         const val OTHERS_DICT_RELATIVE_PATH = "cn_dicts/others.dict.yaml"
@@ -3905,7 +3912,7 @@ class RimeDataManager(
         const val CUSTOM_SCHEMA_META_FILENAME = ".custom_schema_name"
         const val CUSTOM_SCHEMA_ID_FILENAME = ".custom_schema_id"
         const val BUILTIN_ASSETS_VERSION_FILENAME = ".builtin_assets_version"
-        const val BUILTIN_ASSETS_VERSION = "4.0.9-prism5"
+        const val BUILTIN_ASSETS_VERSION = "4.1.1-t9ice1"
 
         val OPENCC_ASSET_FILES = listOf(
             "opencc/s2tw.json",
@@ -3943,8 +3950,10 @@ class RimeDataManager(
             "rime_ice.schema.yaml",
             "t9.schema.yaml",
             "rime_ice.dict.yaml",
+            T9_DICT_RELATIVE_PATH,
             CHAR_DICT_RELATIVE_PATH,
-            BASE_DICT_RELATIVE_PATH
+            BASE_DICT_RELATIVE_PATH,
+            T9_BASE_DICT_RELATIVE_PATH
         ) + DoublePinyinLayout.ALL_SCHEMA_FILES + ENGLISH_MIX_ASSET_FILES + OPENCC_ASSET_FILES
 
         val XIAOHE_FLAVOR_OPTIONAL_ASSETS = listOf(
