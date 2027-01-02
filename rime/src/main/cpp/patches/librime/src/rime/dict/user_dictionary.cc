@@ -661,7 +661,7 @@ size_t UserDictionary::LookupWords(UserDictEntryIterator* result,
       break;
     }
     last_key = key;
-    auto e = CreateDictEntry(key, value, present_tick, 1.0, len, &full_code);
+    auto e = CreateDictEntry(key, value, present_tick, 0.0, len, &full_code);
     if (!e)
       continue;
     e->custom_code = full_code;
@@ -905,10 +905,21 @@ an<DictEntry> UserDictionary::CreateDictEntry(const string& key,
   e = New<DictEntry>();
   e->text = key.substr(separator_pos + 1);
   e->commit_count = v.commits;
-  // TODO: argument s not defined...
-  double weight = algo::formula_p(0, (double)v.commits / present_tick,
-                                  (double)present_tick, v.dee);
-  e->weight = log(weight > 0 ? weight : DBL_EPSILON) + credibility;
+  if (v.tick == 0 && v.commits > 0) {
+    // Static tabledb/stabledb entry with an explicit 3rd-column weight:
+    // map log(commits) - kS + credibility onto the exact same runtime log-weight
+    // scale as DictEntryIterator::Peek() (`dictionary.cc:163-164`, kS = log(1e8))
+    // so TableTranslation::Peek() (`exp(e->weight) + initial_quality + 0.5`) calibrates
+    // 1:1 against ScriptTranslation (`exp(entry->weight) + initial_quality + 1.0`)
+    // without overpowering high-frequency pure Chinese words.
+    const double kS = 18.420680743952367;  // log(1e8)
+    e->weight = std::log(static_cast<double>(v.commits)) - kS + credibility;
+  } else {
+    // TODO: argument s not defined...
+    double weight = algo::formula_p(0, (double)v.commits / present_tick,
+                                    (double)present_tick, v.dee);
+    e->weight = log(weight > 0 ? weight : DBL_EPSILON) + credibility;
+  }
   e->quality_len = quality_len;
   if (full_code) {
     *full_code = key.substr(0, separator_pos);

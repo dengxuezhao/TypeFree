@@ -28,7 +28,7 @@ import java.util.Locale
 object CandidateMerger {
 
     val DEFAULT_SEMICOLON_QUICK_SYMBOLS: Map<String, List<String>> = mapOf(
-        ";" to listOf("；", "："),
+        ";" to listOf("：", "；"),
         ";q" to listOf("：“"),
         ";w" to listOf("？"),
         ";e" to listOf("（"),

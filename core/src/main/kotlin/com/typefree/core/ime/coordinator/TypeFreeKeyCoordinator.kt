@@ -17,6 +17,7 @@ import com.typefree.core.ime.enhancer.Utf8Safety
 import com.typefree.core.ime.enhancer.VModeAndStrokeHelper
 import com.typefree.core.ime.overlay.OverlayStepResult
 import com.typefree.core.ime.overlay.OverlaySymbolController
+import com.typefree.core.ime.overlay.SemicolonGuidePolicy
 import com.typefree.core.ime.profile.SchemaArchetype
 import com.typefree.core.ime.profile.SchemaProfile
 import com.typefree.core.spi.SystemClockProvider
@@ -193,6 +194,35 @@ class TypeFreeKeyCoordinator(
 
     fun shouldEnterQuoteGuideOnIdleApostrophe(): Boolean {
         return quoteGuideEnabled && QuoteGuideMode.supportsSchema(profile)
+    }
+
+    /**
+     * Idle `;` opens the fast-symbol guide on `;`-final double pinyin layouts (Microsoft / Sogou / Ziguang)
+     * too; mid-composition `;` keeps flowing to librime as a final. Hosts may switch this off per user setting.
+     */
+    var semicolonGuideOnFinalKeySchemes: Boolean = true
+
+    /**
+     * Explicit entry (mobile key gesture / toolbar) into the `'` 5-in-1 [QuoteGuideMode], independent of
+     * the idle `'` key toggle. Never disturbs an active composition: returns [CoordinatorKeyOutcome.PassThrough]
+     * while composing so hosts can fall back safely; an idle post-commit suggestion menu is dismissed.
+     */
+    @JvmOverloads
+    fun enterQuoteGuideExplicit(nowMillis: Long = SystemClockProvider.nowMs()): CoordinatorKeyOutcome {
+        if (quoteGuideMode.isActive) return CoordinatorKeyOutcome.Consumed(snapshotUi(nowMillis))
+        if (rawBuffer.isNotEmpty() ||
+            overlayController.isActive ||
+            isSlashSnippetMode ||
+            activeExplicitDualLookupCandidates.isNotEmpty()
+        ) {
+            return CoordinatorKeyOutcome.PassThrough
+        }
+        activePostCommitCandidates = emptyList()
+        if (!quoteGuideMode.hasFullCodeMap() && directCommandEngine.hasReverseLookupLoaded()) {
+            refreshQuoteGuideFromReverseLookup()
+        }
+        quoteGuideMode.enter()
+        return CoordinatorKeyOutcome.Consumed(snapshotUi(nowMillis))
     }
 
     fun isQuoteGuideNumericOrMath(nextChar: Char? = null): Boolean {
@@ -851,7 +881,7 @@ class TypeFreeKeyCoordinator(
                     feedToAutoLearn = false
                 )
             }
-            if (profile.overlayEnabled && isOverlayGuideTrigger(ch)) {
+            if (isIdleOverlayGuideTrigger(ch)) {
                 overlayController.enter()
                 return CoordinatorKeyOutcome.Consumed(snapshotUi(nowMillis))
             }
@@ -3025,10 +3055,18 @@ class TypeFreeKeyCoordinator(
         return isFixedCodetable && (directCommandEngine.hasReverseLookupLoaded() || profile.schemaId == "flypy")
     }
 
-    private fun isOverlayGuideTrigger(ch: Char): Boolean {
-        val guide = profile.overlayGuideKey ?: return false
-        return ch == guide || (guide == ';' && ch == '；')
-    }
+    /**
+     * Whether [ch] opens the `;` fast-symbol overlay right now (empty composition only). Delegates to the
+     * shared [SemicolonGuidePolicy] so Android / macOS / Windows hosts gate idle `;` identically, including
+     * Microsoft / Sogou / Ziguang double pinyin where `;` is a mid-word final.
+     */
+    fun isIdleOverlayGuideTrigger(ch: Char): Boolean =
+        SemicolonGuidePolicy.shouldEnterGuide(
+            profile = profile,
+            ch = ch,
+            isIdle = rawBuffer.isEmpty() && !overlayController.isActive && !isSlashSnippetMode && !quoteGuideMode.isActive,
+            allowSemicolonFinalSchemes = semicolonGuideOnFinalKeySchemes
+        )
 
     private fun isExtendedGuardBuffer(code: String): Boolean {
         if (code.length < 2) return false

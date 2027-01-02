@@ -1214,29 +1214,31 @@ class XiaoheCodetableAcceptanceTest {
                 commitRes.text
             )
 
-            // 2. Semicolon overlay: `;` -> #1 is `；`, `;` + Space -> `；`, `;;` -> `；`
+            // 2. Unified semicolon overlay: `;` -> #1 `：`, #2 `；`; `;` + Space -> `：`, `;;` -> `；`
             engine.onKey(KeyInput.CharKey(';'))
-            assertEquals("；", engine.state.value.candidates.firstOrNull()?.text)
-            val spaceSemi = engine.onKey(KeyInput.Space) as EngineResult.Commit
-            assertEquals("；", spaceSemi.text)
+            assertEquals("：", engine.state.value.candidates.firstOrNull()?.text)
+            assertEquals("；", engine.state.value.candidates.getOrNull(1)?.text)
+            val spaceColon = engine.onKey(KeyInput.Space) as EngineResult.Commit
+            assertEquals("：", spaceColon.text)
 
             engine.onKey(KeyInput.CharKey(';'))
             val doubleSemi = engine.onKey(KeyInput.CharKey(';')) as EngineResult.Commit
             assertEquals("；", doubleSemi.text)
 
-            // 3. Pinyin RimeInputEngine also commits `；` on `;;` (not `：`) and `;` + Space
+            // 3. Pinyin RimeInputEngine shares the same `;` primary `：` / `;;` secondary `；` ordering
             val rimeEngine = RimeInputEngine(
                 rimeBridge = bridge,
                 initialScheme = InputScheme.RIME_PINYIN
             )
             rimeEngine.onKey(KeyInput.CharKey(';'))
-            assertEquals("；", rimeEngine.state.value.candidates.firstOrNull()?.text)
+            assertEquals("：", rimeEngine.state.value.candidates.firstOrNull()?.text)
+            assertEquals("；", rimeEngine.state.value.candidates.getOrNull(1)?.text)
             val rimeDoubleSemi = rimeEngine.onKey(KeyInput.CharKey(';')) as EngineResult.Commit
             assertEquals("；", rimeDoubleSemi.text)
 
             rimeEngine.onKey(KeyInput.CharKey(';'))
-            val rimeSpaceSemi = rimeEngine.onKey(KeyInput.Space) as EngineResult.Commit
-            assertEquals("；", rimeSpaceSemi.text)
+            val rimeSpaceColon = rimeEngine.onKey(KeyInput.Space) as EngineResult.Commit
+            assertEquals("：", rimeSpaceColon.text)
         } finally {
             tempRoot.deleteRecursively()
         }

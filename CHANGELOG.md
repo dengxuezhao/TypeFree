@@ -4,6 +4,21 @@ All notable releases of **TypeFree** are documented here. For binary downloads a
 
 ---
 
+## v4.1.4
+
+- **INT8 Neural Sentence Rescorer (`TFNR-LT`), Flat-Beam Decoder & 80K Multi-Word Phrase Table (Shared Decoder Core & Official Full Edition)**
+  - Bundled a `7.6 MB` 4-layer INT8 causal Transformer prefix-tree rescorer (`typefree-zh-neural-lt.tfnr`) across Android, macOS, and Windows with prefix-tree KV-cache reuse, mid-lattice beam pruning, ARM64 `sdot` acceleration, and real-time model status inspection in Lexicon settings.
+  - Refactored `librime` `Poet` into a contiguous flat-beam search with pre-expanded `Table::Query` spelling indices and tiered T9 span homophone quotas (`p95 < 12 ms` per keystroke), paired with an `80,000`-entry zero-single-char high-frequency phrase table (`t9_phrases`) and retired the redundant `t9_base` copy.
+- **Two-Tier Spatial/Phonetic Typo Rescue, Sliding-Window Prefix Freeze & Unified Punctuation**
+  - Added `QwertySpatialScorer` + `PinyinShuangpinTypoRescuer` two-tier Pinyin/Shuangpin typo recovery, `T9SupplementalDigitIndex` (`.t9idx` v2 CRC32-verified BCD index for instant OTA extended-word recall on 9-key), and reversible sliding-window prefix freezing for ultra-long Pinyin, Shuangpin, and T9 sentences.
+  - Unified `;` quick-symbol guide across all schemas (`SemicolonGuidePolicy`), added single-backspace deletion of adjacent empty paired brackets/quotes (`EmptyPairBackspacePolicy`), and aligned workplace CN-EN mixed-language terms (`做PPT`, `PDF文件`, `连WiFi`, `调API`, etc.) across all 8 full-Pinyin, Shuangpin, and T9 `cn_en` tables.
+- **Custom Pinyin Wordlist Sync & Android / Desktop Experience Improvements**
+  - Added `.tfsync` encrypted cross-device sync (with tombstones and SHA-256 incremental hot-reload) for `<= 512 KB` `user_*.dict.yaml` custom Pinyin dictionaries and fixed deletion of filenames carrying a pre-existing `user_` prefix.
+  - Android: added landscape game floating keyboard mode, Jev accessibility setup guidance, MagicOS freeform window inset alignment, Bluetooth/physical keyboard Chinese input routing fixes, and `6,000`-character indentation-preserving clipboard items.
+  - macOS & Windows: added a caret-adjacent CN/EN mode micro-badge, restored `CapsLock` uppercase direct output in Chinese mode, added 1-click provider model list fetching & recommended slot auto-matching, and fixed macOS BLE Mach-port wakeups and Windows large custom dictionary editor timeouts.
+
+---
+
 ## v4.1.1
 
 - **153k Chinese Lexicon, Word-Level `.gram` Models, `librime` Bayesian Smoothing & Smart English / Passive Triggers (Shared Open-Source Core & All Platforms)**

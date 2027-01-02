@@ -56,14 +56,29 @@ class SymbolTrie(
     fun effectiveDoubleTapCommit(asciiPunct: Boolean = false): String =
         if (asciiPunct) doubleTapAsciiCommit else doubleTapCommit
 
+    /**
+     * Primary `guide + Space` output. Without an explicit `space_commit` override, every scheme using the
+     * default `;` guide with `；` double-tap shares [SemicolonGuidePolicy] defaults (`; + Space -> ：`,
+     * `;; / 2nd candidate -> ；`, ASCII punct `:` / `;`); custom guide keys or custom double-tap outputs
+     * keep the legacy single-output behavior.
+     */
     fun effectiveSpaceCommit(asciiPunct: Boolean = false): String {
         val primary = spaceCommit?.takeIf { it.isNotEmpty() }
+        val implicitPrimary = if (primary == null) {
+            SemicolonGuidePolicy.implicitPrimaryCommit(guideKey, doubleTapCommit)
+        } else {
+            null
+        }
         if (!asciiPunct) {
-            return primary ?: doubleTapCommit
+            return primary ?: implicitPrimary ?: doubleTapCommit
         }
         val asciiPrimary = spaceAsciiCommit?.takeIf { it.isNotEmpty() }
         if (asciiPrimary != null) return asciiPrimary
-        return if (primary != null) mapAsciiGuidePunct(primary) else doubleTapAsciiCommit
+        return when {
+            primary != null -> mapAsciiGuidePunct(primary)
+            implicitPrimary != null -> mapAsciiGuidePunct(implicitPrimary)
+            else -> doubleTapAsciiCommit
+        }
     }
 
     fun withEntries(newEntries: List<OverlaySymbolEntry>): SymbolTrie = SymbolTrie(

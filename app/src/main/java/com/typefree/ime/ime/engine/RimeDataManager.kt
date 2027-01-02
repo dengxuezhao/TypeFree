@@ -263,7 +263,12 @@ class RimeDataManager(
     fun installedGrammarModelId(): String? {
         if (!sharedDir.isDirectory) return null
         val gramFile = sharedDir.listFiles().orEmpty()
-            .filter { it.isFile && it.name.endsWith(".gram") && it.length() > 0L }
+            .filter {
+                it.isFile &&
+                    it.name.endsWith(".gram") &&
+                    it.name != BUILTIN_GRAMMAR_FILENAME &&
+                    it.length() > 0L
+            }
             .sortedByDescending { it.lastModified() }
             .firstOrNull()
         return gramFile?.name?.removeSuffix(".gram")
@@ -473,6 +478,7 @@ class RimeDataManager(
         val builtinSchemas = buildSet {
             add("rime_ice.schema.yaml")
             add("t9.schema.yaml")
+            add("melt_eng.schema.yaml")
             addAll(DoublePinyinLayout.ALL_SCHEMA_FILES)
             if (BuildConfig.USE_PRIVATE_DICT) {
                 add("flypy.schema.yaml")
@@ -1558,9 +1564,13 @@ class RimeDataManager(
                 throw IllegalStateException("语法模型文件头校验失败（非有效 Rime::Grammar 二进制）")
             }
 
-            // Remove previously installed .gram models to save device storage
+            // Remove previously installed external .gram models while keeping the bundled built-in model
             sharedDir.listFiles().orEmpty().forEach { f ->
-                if (f.isFile && f.name.endsWith(".gram") && f.name != targetFile.name) {
+                if (f.isFile &&
+                    f.name.endsWith(".gram") &&
+                    f.name != BUILTIN_GRAMMAR_FILENAME &&
+                    f.name != targetFile.name
+                ) {
                     runCatching { f.delete() }
                 }
             }
@@ -1697,7 +1707,9 @@ class RimeDataManager(
         val t0 = System.currentTimeMillis()
         _deploymentState.value = RimeDeploymentState.Deploying(0.35f, "正在停用语法模型并重新加载…", taskId = "gram:remove")
         sharedDir.listFiles().orEmpty().forEach { f ->
-            if (f.isFile && (f.name.endsWith(".gram") || f.name.endsWith(".gram.tmp"))) {
+            if (f.isFile &&
+                ((f.name.endsWith(".gram") && f.name != BUILTIN_GRAMMAR_FILENAME) || f.name.endsWith(".gram.tmp"))
+            ) {
                 runCatching { f.delete() }
             }
         }
@@ -1761,7 +1773,47 @@ class RimeDataManager(
             }
             appendLine("...")
         }
-        return writeTextIfChanged(File(sharedDir, "rime_ice.dict.yaml"), yaml)
+        val dictChanged = writeTextIfChanged(File(sharedDir, "rime_ice.dict.yaml"), yaml)
+        val t9Changed = syncT9IceDictYaml()
+        val meltChanged = ensureMeltEngDependencySchema(sharedDir)
+        return dictChanged || t9Changed || meltChanged
+    }
+
+    internal fun ensureMeltEngDependencySchema(dir: File = sharedDir): Boolean {
+        val meltDict = File(dir, "melt_eng.dict.yaml")
+        if (!meltDict.isFile) return false
+        return writeTextIfChanged(File(dir, "melt_eng.schema.yaml"), MELT_ENG_AUX_SCHEMA_YAML)
+    }
+
+    internal fun syncT9IceDictYaml(): Boolean {
+        val cnDicts = File(sharedDir, "cn_dicts").apply { mkdirs() }
+        runCatching { File(sharedDir, LEGACY_T9_BASE_DICT_RELATIVE_PATH).delete() }
+        val t9Tables = ArrayList<String>(5)
+        if (File(cnDicts, "8105.dict.yaml").isFile) t9Tables.add("cn_dicts/8105")
+        if (File(cnDicts, "base.dict.yaml").isFile) t9Tables.add("cn_dicts/base")
+        cnDicts.listFiles().orEmpty()
+            .filter { it.isFile && it.name.startsWith("user_") && it.name.endsWith(".dict.yaml") }
+            .sortedBy { it.name }
+            .forEach { f -> t9Tables.add("cn_dicts/${f.name.removeSuffix(".dict.yaml")}") }
+        if (File(cnDicts, "41448.dict.yaml").isFile) t9Tables.add("cn_dicts/41448")
+        if (t9Tables.isEmpty()) {
+            t9Tables.add("cn_dicts/8105")
+            t9Tables.add("cn_dicts/base")
+        }
+        val t9Yaml = buildString {
+            appendLine("# Auto-managed by TypeFree RimeDataManager (T9 shared core + user dicts, isolated from ext/tencent)")
+            appendLine("# encoding: utf-8")
+            appendLine()
+            appendLine("---")
+            appendLine("name: t9_ice")
+            appendLine("version: \"$RIME_ICE_RELEASE_TAG\"")
+            appendLine("import_tables:")
+            for (t in t9Tables) {
+                appendLine("  - $t")
+            }
+            appendLine("...")
+        }
+        return writeTextIfChanged(File(sharedDir, T9_DICT_RELATIVE_PATH), t9Yaml)
     }
 
     /**
@@ -3740,6 +3792,12 @@ class RimeDataManager(
                 runCatching { File(sharedDir, "flypy.brief.idx").delete() }
                 syncPrecompiledBinariesToUserBuild(File(sharedDir, "build"))
             }
+            if (ensureMeltEngDependencySchema(sharedDir)) {
+                mutated = true
+            }
+            if (runCatching { File(sharedDir, LEGACY_T9_BASE_DICT_RELATIVE_PATH).delete() }.getOrDefault(false)) {
+                mutated = true
+            }
             writeTextIfChanged(File(sharedDir, BUILTIN_ASSETS_VERSION_FILENAME), BUILTIN_ASSETS_VERSION)
             return mutated
         }
@@ -3805,6 +3863,12 @@ class RimeDataManager(
                     syncPrecompiledBinariesToUserBuild(File(sharedDir, "build"))
                 }
             }
+        }
+        if (ensureMeltEngDependencySchema(sharedDir)) {
+            mutated = true
+        }
+        if (runCatching { File(sharedDir, LEGACY_T9_BASE_DICT_RELATIVE_PATH).delete() }.getOrDefault(false)) {
+            mutated = true
         }
         writeTextIfChanged(File(sharedDir, BUILTIN_ASSETS_VERSION_FILENAME), BUILTIN_ASSETS_VERSION)
         return mutated
@@ -3904,8 +3968,51 @@ class RimeDataManager(
         const val FULL_DICT_MARKER_FILENAME = ".full_rime_ice_sha256"
         const val CUSTOM_SCHEMA_META_FILENAME = ".custom_schema_name"
         const val CUSTOM_SCHEMA_ID_FILENAME = ".custom_schema_id"
+        const val T9_DICT_RELATIVE_PATH = "t9_ice.dict.yaml"
+        const val LEGACY_T9_BASE_DICT_RELATIVE_PATH = "cn_dicts/t9_base.dict.yaml"
+        const val CN_EN_T9_RELATIVE_PATH = "en_dicts/cn_en_t9.txt"
+        const val BUILTIN_GRAMMAR_MODEL_ID = "typefree-zh-hans-lt"
+        const val BUILTIN_GRAMMAR_FILENAME = "$BUILTIN_GRAMMAR_MODEL_ID.gram"
         const val BUILTIN_ASSETS_VERSION_FILENAME = ".builtin_assets_version"
-        const val BUILTIN_ASSETS_VERSION = "4.0.9-prism5"
+        const val BUILTIN_ASSETS_VERSION = "4.1.10-cnen1"
+
+        internal val MELT_ENG_AUX_SCHEMA_YAML = """
+            # Auto-managed by TypeFree (auxiliary compiler schema for table_translator@melt_eng)
+            # encoding: utf-8
+
+            schema:
+              schema_id: melt_eng
+              name: Easy English Nano
+              version: "2026-06-30"
+
+            switches:
+              - name: ascii_mode
+                reset: 0
+
+            engine:
+              processors:
+                - ascii_composer
+                - speller
+                - selector
+                - navigator
+                - express_editor
+              segmentors:
+                - abc_segmentor
+                - fallback_segmentor
+              translators:
+                - table_translator
+
+            speller:
+              alphabet: zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA._-
+              delimiter: " '"
+              algebra:
+                - derive/^([A-Za-z._-]+)$/\L$1/
+
+            translator:
+              dictionary: melt_eng
+              enable_sentence: false
+              enable_user_dict: false
+        """.trimIndent() + "\n"
 
         val OPENCC_ASSET_FILES = listOf(
             "opencc/s2tw.json",
@@ -3935,7 +4042,8 @@ class RimeDataManager(
             "melt_eng.dict.yaml",
             "en_dicts/en.dict.yaml",
             "en_dicts/en_ext.dict.yaml",
-            "en_dicts/cn_en.txt"
+            "en_dicts/cn_en.txt",
+            CN_EN_T9_RELATIVE_PATH
         ) + DoublePinyinLayout.ALL_CN_EN_ASSETS
 
         val BUILTIN_ASSET_FILES = listOf(
@@ -3943,6 +4051,8 @@ class RimeDataManager(
             "rime_ice.schema.yaml",
             "t9.schema.yaml",
             "rime_ice.dict.yaml",
+            T9_DICT_RELATIVE_PATH,
+            BUILTIN_GRAMMAR_FILENAME,
             CHAR_DICT_RELATIVE_PATH,
             BASE_DICT_RELATIVE_PATH
         ) + DoublePinyinLayout.ALL_SCHEMA_FILES + ENGLISH_MIX_ASSET_FILES + OPENCC_ASSET_FILES

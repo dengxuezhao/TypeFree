@@ -4,12 +4,12 @@
 schema:
   schema_id: t9
   name: 九键拼音
-  version: "1.1.0"
+  version: "1.2.0"
   author:
     - Dvel (rime-ice)
     - TypeFree
   description: |
-    雾凇拼音九宫格方案 (T9)，采用独立高频词表 t9_ice（共享 rime_ice 个人词典）并同时支持未锁定数字 (2-9) 与左侧点选锁定拼音音节 (a-z) 混合整句输入。
+    雾凇拼音九宫格方案 (T9)，共享 15.3 万核心词表与个人自定义词库（严格隔离扩展巨型词表），内置中英混输 cn_en_t9，并同时支持未锁定数字 (2-9) 与左侧点选锁定拼音音节 (a-z) 混合整句输入。
 
 switches:
   - name: ascii_mode
@@ -41,6 +41,7 @@ engine:
   translators:
     - punct_translator
     - script_translator
+    - table_translator@cn_en
   filters:
     - simplifier@traditionalize
     - uniquifier
@@ -67,9 +68,12 @@ translator:
   enable_word_completion: false
   enable_completion: false
   enable_sentence: true
-  max_sentences: 3
+  max_sentences: 5
+  sentence_cutoff_threshold: 0.25
   contextual_suggestions: true
   max_homophones: 2
+  max_span_homophones: 8
+  max_single_char_span_homophones: 3
   max_homographs: 2
   initial_quality: 1.2
   spelling_hints: 64
@@ -80,6 +84,16 @@ translator:
   comment_format:
     - xform/([jqxy])v/$1u/
     - xform/([nl])ue/$1ve/
+
+cn_en:
+  dictionary: ""
+  user_dict: en_dicts/cn_en_t9
+  db_class: stabledb
+  enable_completion: false
+  enable_sentence: false
+  initial_quality: 1.70
+  comment_format:
+    - xform/^.+$//
 
 speller:
   alphabet: zyxwvutsrqponmlkjihgfedcba23456789'
@@ -97,8 +111,13 @@ speller:
     - abbrev/^([a-z]).+$/$1/
     - abbrev/^([zcs]h).+$/$1/
     # Preserve lowercase pinyin syllables alongside T9 2-9 digits so locked left-rail syllables
-    # (e.g. "ni'426") compose seamlessly with unlocked trailing digits in a single librime prism.
+    # (e.g. "ni'426") compose seamlessly with unlocked trailing digits in a single librime prism,
+    # while demoting 4 closed-class sentence-final particles (`de/ba/ma/ne`) to `fuzz` on 1-key
+    # taps so `"明天的"` (`646484263`) still composes as a normal 3-syllable sentence.
     - derive/^([a-z]+)$/\U$1/
+    - derive/^de$/d/fuzz
+    - derive/^ba$/b/fuzz
+    - derive/^(ma|ne)$/m/fuzz
     - xlit/abcdefghijklmnopqrstuvwxyz/22233344455566677778889999/
     - xlit/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/
 

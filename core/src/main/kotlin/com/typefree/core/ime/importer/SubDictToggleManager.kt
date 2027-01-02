@@ -1,14 +1,26 @@
 package com.typefree.core.ime.importer
 
 import com.typefree.core.ime.enhancer.DirectCommandEngine
+import java.io.BufferedInputStream
+import java.io.BufferedReader
+import java.io.BufferedWriter
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Manages hot-pluggable sub-dictionaries (Layer +1, e.g. `flypy_full` for `oqm` 全码字出简让全
@@ -456,34 +468,61 @@ class SubDictToggleManager(
         if (stem.isEmpty() || stem.contains('/') || stem.contains('\\') || stem.contains("..")) return
 
         val yamlFile = File(schemaRootDir, "ext/$stem.dict.yaml")
-        val rawYaml = dictYamlContent ?: if (yamlFile.isFile) {
-            runCatching { yamlFile.readText(StandardCharsets.UTF_8) }.getOrNull()
-        } else {
-            null
-        } ?: return
+        if (dictYamlContent == null && !yamlFile.isFile) return
 
-        val stableTxtContent = buildString {
-            appendLine("# Rime table")
-            appendLine("# coding: utf-8")
-            appendLine("#@/db_name\t$cleanName")
-            appendLine("#@/db_type\tstabledb")
-            for ((word, code, weight) in parseRimeDictBodyRows(rawYaml.lineSequence())) {
-                if (weight != null) {
-                    appendLine("$word\t$code\t$weight")
-                } else {
-                    appendLine("$word\t$code")
-                }
-            }
-        }
         val sharedTxt = File(schemaRootDir, "ext/$stem.txt")
         sharedTxt.parentFile?.mkdirs()
-        sharedTxt.writeText(stableTxtContent, StandardCharsets.UTF_8)
+        val tmp = File(sharedTxt.parentFile ?: sharedTxt.absoluteFile.parentFile, "${sharedTxt.name}.tmp.${System.nanoTime()}")
+        var wroteOk = false
+        try {
+            BufferedWriter(OutputStreamWriter(FileOutputStream(tmp), StandardCharsets.UTF_8), STREAM_BUFFER_BYTES).use { writer ->
+                writer.write("# Rime table\n")
+                writer.write("# coding: utf-8\n")
+                writer.write("#@/db_name\t$cleanName\n")
+                writer.write("#@/db_type\tstabledb\n")
+                val emitRow: (String, String, String?) -> Unit = { word, code, weight ->
+                    writer.write(word)
+                    writer.write('\t'.code)
+                    writer.write(code)
+                    if (weight != null) {
+                        writer.write('\t'.code)
+                        writer.write(weight)
+                    }
+                    writer.write('\n'.code)
+                }
+                if (dictYamlContent != null) {
+                    forEachRimeDictBodyRow(dictYamlContent.lineSequence(), emitRow)
+                } else {
+                    val charset = detectFileCharset(yamlFile)
+                    BufferedReader(
+                        InputStreamReader(BufferedInputStream(FileInputStream(yamlFile), STREAM_BUFFER_BYTES), charset),
+                        STREAM_BUFFER_BYTES
+                    ).use { reader ->
+                        forEachRimeDictBodyRow(reader.lineSequence(), emitRow)
+                    }
+                }
+            }
+            replaceFileFromTemp(tmp, sharedTxt)
+            wroteOk = true
+        } finally {
+            if (!wroteOk && tmp.exists()) {
+                runCatching { Files.deleteIfExists(tmp.toPath()) }
+            }
+        }
 
         val targetUserDir = userDir
         if (targetUserDir != null && targetUserDir.absolutePath != schemaRootDir.absolutePath) {
             val userTxt = File(targetUserDir, "ext/$stem.txt")
             userTxt.parentFile?.mkdirs()
-            userTxt.writeText(stableTxtContent, StandardCharsets.UTF_8)
+            val userTmp = File(userTxt.parentFile ?: userTxt.absoluteFile.parentFile, "${userTxt.name}.tmp.${System.nanoTime()}")
+            try {
+                Files.copy(sharedTxt.toPath(), userTmp.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                replaceFileFromTemp(userTmp, userTxt)
+            } finally {
+                if (userTmp.exists()) {
+                    runCatching { Files.deleteIfExists(userTmp.toPath()) }
+                }
+            }
         }
     }
 
@@ -508,6 +547,16 @@ class SubDictToggleManager(
 
     private fun parseRimeDictBodyRows(lines: Sequence<String>): List<Triple<String, String, String?>> {
         val rows = ArrayList<Triple<String, String, String?>>()
+        forEachRimeDictBodyRow(lines) { word, code, weight ->
+            rows.add(Triple(word, code, weight))
+        }
+        return rows
+    }
+
+    private fun forEachRimeDictBodyRow(
+        lines: Sequence<String>,
+        onRow: (word: String, code: String, weight: String?) -> Unit
+    ) {
         var inYamlHeader = false
         var isRimeDictYaml = false
         for (raw in lines) {
@@ -534,9 +583,8 @@ class SubDictToggleManager(
                 c1 to c0.lowercase()
             }
             val weight = cols.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-            rows.add(Triple(word, code, weight))
+            onRow(word, code, weight)
         }
-        return rows
     }
 
     private fun resolveFullCodeTranslatorNamespaces(schemaId: String): List<String> {
@@ -1233,47 +1281,55 @@ class SubDictToggleManager(
             }
 
             runCatching {
-                val decodedText = decodeUtf8OrGb18030Static(file.readBytes())
+                val charset = detectFileCharset(file)
                 var inYamlHeader = false
                 var isRimeDictYaml = false
-                decodedText.lines().forEachIndexed { rawIdx, raw ->
-                    val clean = raw.removePrefix("\uFEFF")
-                    val trimmed = clean.trim()
-                    if (trimmed == "---") {
-                        inYamlHeader = true
-                        isRimeDictYaml = true
-                        return@forEachIndexed
-                    }
-                    if (inYamlHeader) {
-                        if (trimmed == "...") inYamlHeader = false
-                        return@forEachIndexed
-                    }
-                    if (trimmed.isEmpty() || trimmed.startsWith("#")) return@forEachIndexed
-                    val cols = clean.split('\t')
-                    if (cols.size == 1) {
-                        emitEntry(word = cols[0].trim(), code = "", weight = null, lineIndex = rawIdx)
-                        return@forEachIndexed
-                    }
-                    val c0 = cols[0].trim()
-                    val c1 = cols[1].trim()
-                    if (isRimeDictYaml) {
-                        val weight = cols.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() }
-                        emitEntry(word = c0, code = c1, weight = weight, lineIndex = rawIdx)
-                    } else if (isAsciiCodeToken(c0) && !isAsciiCodeToken(c1)) {
-                        val c2 = cols.getOrNull(2)?.trim()
-                        if (cols.size == 3 && !c2.isNullOrEmpty() && c2.all(Char::isDigit)) {
-                            emitEntry(word = c1, code = c0.lowercase(), weight = c2, lineIndex = rawIdx)
-                        } else {
-                            for (w in cols.drop(1)) {
-                                val wt = w.trim()
-                                if (wt.isNotEmpty()) {
-                                    emitEntry(word = wt, code = c0.lowercase(), weight = null, lineIndex = rawIdx)
+                BufferedReader(
+                    InputStreamReader(BufferedInputStream(FileInputStream(file), STREAM_BUFFER_BYTES), charset),
+                    STREAM_BUFFER_BYTES
+                ).use { reader ->
+                    var rawIdx = 0
+                    while (true) {
+                        val raw = reader.readLine() ?: break
+                        val idx = rawIdx++
+                        val clean = if (idx == 0) raw.removePrefix("\uFEFF") else raw
+                        val trimmed = clean.trim()
+                        if (trimmed == "---") {
+                            inYamlHeader = true
+                            isRimeDictYaml = true
+                            continue
+                        }
+                        if (inYamlHeader) {
+                            if (trimmed == "...") inYamlHeader = false
+                            continue
+                        }
+                        if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+                        val cols = clean.split('\t')
+                        if (cols.size == 1) {
+                            emitEntry(word = cols[0].trim(), code = "", weight = null, lineIndex = idx)
+                            continue
+                        }
+                        val c0 = cols[0].trim()
+                        val c1 = cols[1].trim()
+                        if (isRimeDictYaml) {
+                            val weight = cols.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() }
+                            emitEntry(word = c0, code = c1, weight = weight, lineIndex = idx)
+                        } else if (isAsciiCodeToken(c0) && !isAsciiCodeToken(c1)) {
+                            val c2 = cols.getOrNull(2)?.trim()
+                            if (cols.size == 3 && !c2.isNullOrEmpty() && c2.all(Char::isDigit)) {
+                                emitEntry(word = c1, code = c0.lowercase(), weight = c2, lineIndex = idx)
+                            } else {
+                                for (w in cols.drop(1)) {
+                                    val wt = w.trim()
+                                    if (wt.isNotEmpty()) {
+                                        emitEntry(word = wt, code = c0.lowercase(), weight = null, lineIndex = idx)
+                                    }
                                 }
                             }
+                        } else {
+                            val weight = cols.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() }
+                            emitEntry(word = c0, code = c1, weight = weight, lineIndex = idx)
                         }
-                    } else {
-                        val weight = cols.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() }
-                        emitEntry(word = c0, code = c1, weight = weight, lineIndex = rawIdx)
                     }
                 }
             }
@@ -1361,13 +1417,8 @@ class SubDictToggleManager(
                 require(cleanNewWeight.all(Char::isDigit)) { "权重需为非负整数" }
             }
 
-            val lines = decodeUtf8OrGb18030Static(file.readBytes())
-                .replace("\r\n", "\n")
-                .replace('\r', '\n')
-                .lines()
-                .toMutableList()
-
-            val targetIdx = resolveMatchingBodyLineIndex(lines, lineIndex, cleanExpected)
+            val charset = detectFileCharset(file)
+            val targetIdx = findMatchingBodyLineIndexStreaming(file, charset, lineIndex, cleanExpected)
             if (targetIdx < 0) return false
 
             val formatted = when {
@@ -1376,8 +1427,12 @@ class SubDictToggleManager(
                 cleanNewWeight != null -> "$cleanNewWord\t$cleanNewCode\t$cleanNewWeight"
                 else -> "$cleanNewWord\t$cleanNewCode"
             }
-            lines[targetIdx] = formatted
-            atomicWriteUtf8Lines(file, lines)
+            rewriteDictFileLineStreaming(
+                file = file,
+                charset = charset,
+                targetLineIndex = targetIdx,
+                replacementLine = formatted
+            )
             return true
         }
 
@@ -1390,16 +1445,15 @@ class SubDictToggleManager(
             val cleanExpected = expectedWord.trim()
             if (cleanExpected.isEmpty()) return false
 
-            val lines = decodeUtf8OrGb18030Static(file.readBytes())
-                .replace("\r\n", "\n")
-                .replace('\r', '\n')
-                .lines()
-                .toMutableList()
-
-            val targetIdx = resolveMatchingBodyLineIndex(lines, lineIndex, cleanExpected)
+            val charset = detectFileCharset(file)
+            val targetIdx = findMatchingBodyLineIndexStreaming(file, charset, lineIndex, cleanExpected)
             if (targetIdx < 0) return false
-            lines.removeAt(targetIdx)
-            atomicWriteUtf8Lines(file, lines)
+            rewriteDictFileLineStreaming(
+                file = file,
+                charset = charset,
+                targetLineIndex = targetIdx,
+                replacementLine = null
+            )
             return true
         }
 
@@ -1464,10 +1518,7 @@ class SubDictToggleManager(
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile ?: file.absoluteFile.parentFile, "${file.name}.tmp.${System.nanoTime()}")
             tmp.writeText(finalContent, StandardCharsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(finalContent, StandardCharsets.UTF_8)
-                tmp.delete()
-            }
+            replaceFileFromTemp(tmp, file)
             return true to "已保存并校验通过（共 $validRows 条词条）"
         }
 
@@ -1508,51 +1559,222 @@ class SubDictToggleManager(
             return true to null
         }
 
-        private fun resolveMatchingBodyLineIndex(
-            lines: List<String>,
-            preferredIndex: Int,
-            expectedWord: String
-        ): Int {
-            fun lineMatchesWord(raw: String): Boolean {
-                val clean = raw.removePrefix("\uFEFF").trim()
-                if (clean.isEmpty() || clean.startsWith("#") || clean == "---" || clean == "...") return false
-                val cols = raw.removePrefix("\uFEFF").split('\t').map { it.trim() }
-                return cols.getOrNull(0) == expectedWord || cols.getOrNull(1) == expectedWord
-            }
+        private const val STREAM_BUFFER_BYTES = 64 * 1024
 
-            if (preferredIndex in lines.indices && lineMatchesWord(lines[preferredIndex])) {
-                return preferredIndex
-            }
-            var inHeader = false
-            for (i in lines.indices) {
-                val t = lines[i].removePrefix("\uFEFF").trim()
-                if (t == "---") {
-                    inHeader = true
-                    continue
+        private fun detectFileCharset(file: File): Charset {
+            if (!file.isFile || file.length() == 0L) return StandardCharsets.UTF_8
+            BufferedInputStream(FileInputStream(file), STREAM_BUFFER_BYTES).use { stream ->
+                val raw = ByteArray(STREAM_BUFFER_BYTES)
+                val firstRead = stream.read(raw)
+                if (firstRead <= 0) return StandardCharsets.UTF_8
+                if (firstRead >= 3 &&
+                    raw[0] == 0xEF.toByte() &&
+                    raw[1] == 0xBB.toByte() &&
+                    raw[2] == 0xBF.toByte()
+                ) {
+                    return StandardCharsets.UTF_8
                 }
-                if (inHeader) {
-                    if (t == "...") inHeader = false
-                    continue
-                }
-                if (lineMatchesWord(lines[i])) return i
-            }
-            return -1
-        }
-
-        private fun atomicWriteUtf8Lines(file: File, lines: List<String>) {
-            val content = buildString {
-                lines.forEachIndexed { idx, line ->
-                    if (idx < lines.lastIndex || line.isNotEmpty()) {
-                        appendLine(line)
+                val decoder = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                val inBuf = ByteBuffer.allocate(STREAM_BUFFER_BYTES + 8)
+                val outBuf = CharBuffer.allocate(STREAM_BUFFER_BYTES)
+                inBuf.put(raw, 0, firstRead)
+                var eof = false
+                while (true) {
+                    inBuf.flip()
+                    while (true) {
+                        outBuf.clear()
+                        val res = decoder.decode(inBuf, outBuf, eof)
+                        if (res.isError) {
+                            return Charset.forName("GB18030")
+                        }
+                        if (res.isUnderflow) break
+                    }
+                    if (eof) {
+                        outBuf.clear()
+                        val flushRes = decoder.flush(outBuf)
+                        return if (flushRes.isError) Charset.forName("GB18030") else StandardCharsets.UTF_8
+                    }
+                    inBuf.compact()
+                    val n = stream.read(raw, 0, minOf(raw.size, inBuf.remaining()))
+                    if (n < 0) {
+                        eof = true
+                    } else if (n > 0) {
+                        inBuf.put(raw, 0, n)
                     }
                 }
             }
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile ?: file.absoluteFile.parentFile, "${file.name}.tmp.${System.nanoTime()}")
-            tmp.writeText(content, StandardCharsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(content, StandardCharsets.UTF_8)
-                tmp.delete()
+        }
+
+        private fun lineMatchesExpectedWord(raw: String, expectedWord: String): Boolean {
+            val cleanNoBom = raw.removePrefix("\uFEFF")
+            val trimmed = cleanNoBom.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed == "---" || trimmed == "...") return false
+            val firstTab = cleanNoBom.indexOf('\t')
+            if (firstTab < 0) {
+                return trimmed == expectedWord
+            }
+            val col0 = cleanNoBom.substring(0, firstTab).trim()
+            if (col0 == expectedWord) return true
+            val secondTab = cleanNoBom.indexOf('\t', firstTab + 1)
+            val col1 = (if (secondTab < 0) cleanNoBom.substring(firstTab + 1) else cleanNoBom.substring(firstTab + 1, secondTab)).trim()
+            return col1 == expectedWord
+        }
+
+        private fun findMatchingBodyLineIndexStreaming(
+            file: File,
+            charset: Charset,
+            preferredIndex: Int,
+            expectedWord: String
+        ): Int {
+            var inHeader = false
+            var firstFallbackIdx = -1
+            BufferedReader(
+                InputStreamReader(BufferedInputStream(FileInputStream(file), STREAM_BUFFER_BYTES), charset),
+                STREAM_BUFFER_BYTES
+            ).use { reader ->
+                var idx = 0
+                while (true) {
+                    val raw = reader.readLine() ?: break
+                    val curIdx = idx++
+                    val clean = if (curIdx == 0) raw.removePrefix("\uFEFF") else raw
+                    if (curIdx == preferredIndex && lineMatchesExpectedWord(clean, expectedWord)) {
+                        return curIdx
+                    }
+                    val trimmed = clean.trim()
+                    if (trimmed == "---") {
+                        inHeader = true
+                    } else if (inHeader) {
+                        if (trimmed == "...") inHeader = false
+                    } else if (firstFallbackIdx < 0 && lineMatchesExpectedWord(clean, expectedWord)) {
+                        firstFallbackIdx = curIdx
+                        if (preferredIndex < 0) {
+                            return firstFallbackIdx
+                        }
+                    }
+                    if (preferredIndex >= 0 && curIdx > preferredIndex && firstFallbackIdx >= 0) {
+                        return firstFallbackIdx
+                    }
+                }
+            }
+            return firstFallbackIdx
+        }
+
+        private fun rewriteDictFileLineStreaming(
+            file: File,
+            charset: Charset,
+            targetLineIndex: Int,
+            replacementLine: String?
+        ) {
+            val parent = file.parentFile ?: file.absoluteFile.parentFile
+            parent?.mkdirs()
+            val tmp = File(parent, "${file.name}.tmp.${System.nanoTime()}")
+            var wroteOk = false
+            try {
+                BufferedReader(
+                    InputStreamReader(BufferedInputStream(FileInputStream(file), STREAM_BUFFER_BYTES), charset),
+                    STREAM_BUFFER_BYTES
+                ).use { reader ->
+                    BufferedWriter(
+                        OutputStreamWriter(FileOutputStream(tmp), StandardCharsets.UTF_8),
+                        STREAM_BUFFER_BYTES
+                    ).use { writer ->
+                        var idx = 0
+                        while (true) {
+                            val raw = reader.readLine() ?: break
+                            val curIdx = idx++
+                            if (curIdx == targetLineIndex) {
+                                if (replacementLine != null) {
+                                    writer.write(replacementLine)
+                                    writer.write('\n'.code)
+                                }
+                            } else {
+                                val outLine = if (curIdx == 0) raw.removePrefix("\uFEFF") else raw
+                                writer.write(outLine)
+                                writer.write('\n'.code)
+                            }
+                        }
+                    }
+                }
+                replaceFileFromTemp(tmp, file)
+                wroteOk = true
+            } finally {
+                if (!wroteOk && tmp.exists()) {
+                    runCatching { Files.deleteIfExists(tmp.toPath()) }
+                }
+            }
+        }
+
+        private fun replaceFileFromTemp(tmp: File, target: File) {
+            val srcPath = tmp.toPath()
+            val dstPath = target.toPath()
+            try {
+                try {
+                    Files.move(
+                        srcPath,
+                        dstPath,
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE
+                    )
+                    return
+                } catch (_: AtomicMoveNotSupportedException) {
+                    // Fall back to standard REPLACE_EXISTING move
+                } catch (_: IOException) {
+                    // Some Windows filesystem / AV filters reject ATOMIC_MOVE on existing files
+                }
+                Files.move(srcPath, dstPath, StandardCopyOption.REPLACE_EXISTING)
+            } catch (moveErr: IOException) {
+                var moved = false
+                for (attempt in 1..3) {
+                    runCatching { Thread.sleep(25L * attempt) }
+                    if (runCatching {
+                            Files.move(srcPath, dstPath, StandardCopyOption.REPLACE_EXISTING)
+                        }.isSuccess
+                    ) {
+                        moved = true
+                        break
+                    }
+                }
+                if (!moved) {
+                    try {
+                        Files.copy(srcPath, dstPath, StandardCopyOption.REPLACE_EXISTING)
+                    } catch (_: IOException) {
+                        throw moveErr
+                    } finally {
+                        runCatching { Files.deleteIfExists(srcPath) }
+                    }
+                }
+            } finally {
+                if (tmp.exists() && tmp.absolutePath != target.absolutePath) {
+                    runCatching { Files.deleteIfExists(srcPath) }
+                }
+            }
+        }
+
+        private fun atomicWriteUtf8Lines(file: File, lines: List<String>) {
+            val parent = file.parentFile ?: file.absoluteFile.parentFile
+            parent?.mkdirs()
+            val tmp = File(parent, "${file.name}.tmp.${System.nanoTime()}")
+            var wroteOk = false
+            try {
+                BufferedWriter(
+                    OutputStreamWriter(FileOutputStream(tmp), StandardCharsets.UTF_8),
+                    STREAM_BUFFER_BYTES
+                ).use { writer ->
+                    lines.forEachIndexed { idx, line ->
+                        if (idx < lines.lastIndex || line.isNotEmpty()) {
+                            writer.write(line)
+                            writer.write('\n'.code)
+                        }
+                    }
+                }
+                replaceFileFromTemp(tmp, file)
+                wroteOk = true
+            } finally {
+                if (!wroteOk && tmp.exists()) {
+                    runCatching { Files.deleteIfExists(tmp.toPath()) }
+                }
             }
         }
 

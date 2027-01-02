@@ -301,7 +301,8 @@ class XiaoheSemicolonColonHabitTest {
             assertEquals("：", flypyFallback.spaceCommit)
             assertEquals("；", flypyFallback.doubleTapCommit)
 
-            // Non-Xiaohe schemas (`rime_ice`, `wubi86`, `tiger`) stay strictly untouched
+            // Non-Xiaohe schemas (`rime_ice`, `wubi86`, `tiger`) never persist a flypy space_commit override,
+            // yet share the unified SemicolonGuidePolicy defaults (`; + Space -> ：`, `;; / 2nd -> ；`).
             for (otherSchema in listOf("rime_ice", "wubi86", "tiger", "double_pinyin_flypy")) {
                 val otherTrie = SymbolTrie.applySchemaGuideDefaults(
                     baseTrie = legacyTrie,
@@ -309,11 +310,12 @@ class XiaoheSemicolonColonHabitTest {
                     schemaId = otherSchema
                 )
                 assertNull("$otherSchema must keep spaceCommit == null", otherTrie.spaceCommit)
-                assertEquals("；", otherTrie.effectiveSpaceCommit(asciiPunct = false))
+                assertEquals("：", otherTrie.effectiveSpaceCommit(asciiPunct = false))
                 assertEquals("；", otherTrie.effectiveDoubleTapCommit(asciiPunct = false))
                 val cands = otherTrie.collectCandidates("", asciiPunct = false)
-                assertEquals("；", cands[0].commitText)
-                assertEquals("：“", cands[1].commitText)
+                assertEquals("：", cands[0].commitText)
+                assertEquals("；", cands[1].commitText)
+                assertEquals("：“", cands[2].commitText)
             }
 
             // Preserving spaceCommit across entry edits & YAML round-trip

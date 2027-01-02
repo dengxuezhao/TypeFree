@@ -318,4 +318,96 @@ class CustomUserPhraseFileEditorCrudTest {
             sharedDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `SubDictToggleManager streams large dictionary preview update remove stabledb and GB18030 cleanly`() {
+        val sharedDir = Files.createTempDirectory("tf_subdict_stream_").toFile()
+        val userDir = Files.createTempDirectory("tf_subdict_stream_user_").toFile()
+        try {
+            val extDir = sharedDir.resolve("ext").apply { mkdirs() }
+            val bigFile = extDir.resolve("big_lexicon.dict.yaml")
+            val totalEntries = 25_000
+            bigFile.bufferedWriter(StandardCharsets.UTF_8).use { w ->
+                w.write("---\nname: ext/big_lexicon\nversion: \"1.0\"\nsort: original\n...\n")
+                for (i in 0 until totalEntries) {
+                    w.write("词条$i\tcode$i\t${100 + (i % 50)}\n")
+                }
+            }
+
+            // Streaming preview finds deep entry with exact lineIndex
+            val page = SubDictToggleManager.previewDictFile(bigFile, query = "词条24998", limit = 20)
+            assertEquals(totalEntries, page.totalCount)
+            assertEquals(1, page.matchedCount)
+            val target = page.entries.single()
+            assertEquals("词条24998", target.word)
+            assertEquals("code24998", target.code)
+            assertEquals(5 + 24998, target.lineIndex)
+
+            // Streaming update replaces existing target file without leaving .tmp.* artifacts
+            assertTrue(
+                SubDictToggleManager.updateDictFileEntry(
+                    file = bigFile,
+                    lineIndex = target.lineIndex,
+                    expectedWord = "词条24998",
+                    newWord = "修正词条24998",
+                    newCode = "xzct",
+                    newWeight = "999",
+                    isPinyin = false
+                )
+            )
+            val afterUpdate = SubDictToggleManager.previewDictFile(bigFile, query = "修正词条24998", limit = 10)
+            assertEquals(totalEntries, afterUpdate.totalCount)
+            assertEquals(1, afterUpdate.matchedCount)
+            assertEquals("xzct", afterUpdate.entries.single().code)
+            assertEquals("999", afterUpdate.entries.single().weight)
+
+            // Streaming remove deletes target line cleanly
+            assertTrue(
+                SubDictToggleManager.removeDictFileEntry(
+                    file = bigFile,
+                    lineIndex = afterUpdate.entries.single().lineIndex,
+                    expectedWord = "修正词条24998"
+                )
+            )
+            assertEquals(totalEntries - 1, SubDictToggleManager.countDictFileEntries(bigFile))
+
+            // Streaming stabledb sync writes both shared and user copies with zero leftover tmp files
+            val mgr = SubDictToggleManager(sharedDir, userDir)
+            mgr.syncExtDictStableDbAfterEdit("ext/big_lexicon")
+            val sharedStable = sharedDir.resolve("ext/big_lexicon.txt")
+            val userStable = userDir.resolve("ext/big_lexicon.txt")
+            assertTrue(sharedStable.isFile)
+            assertTrue(userStable.isFile)
+            assertEquals(sharedStable.length(), userStable.length())
+            assertTrue(
+                "No stale .tmp files should remain in ext/",
+                extDir.listFiles().orEmpty().none { it.name.contains(".tmp.") }
+            )
+
+            // GB18030 encoded file + UTF-8 BOM + CRLF streaming compatibility
+            val gbkFile = extDir.resolve("gbk_sample.dict.yaml")
+            gbkFile.writeBytes(
+                "---\r\nname: ext/gbk_sample\r\n...\r\n中文词条\tzwct\t50\r\n".toByteArray(java.nio.charset.Charset.forName("GB18030"))
+            )
+            val gbkPreview = SubDictToggleManager.previewDictFile(gbkFile, query = "中文词条", limit = 10)
+            assertEquals(1, gbkPreview.matchedCount)
+            assertTrue(
+                SubDictToggleManager.updateDictFileEntry(
+                    file = gbkFile,
+                    lineIndex = gbkPreview.entries.single().lineIndex,
+                    expectedWord = "中文词条",
+                    newWord = "中文新词",
+                    newCode = "zwxc",
+                    newWeight = "88",
+                    isPinyin = false
+                )
+            )
+            val gbkAfter = SubDictToggleManager.previewDictFile(gbkFile, query = "中文新词", limit = 10)
+            assertEquals(1, gbkAfter.matchedCount)
+            assertEquals("zwxc", gbkAfter.entries.single().code)
+        } finally {
+            sharedDir.deleteRecursively()
+            userDir.deleteRecursively()
+        }
+    }
 }

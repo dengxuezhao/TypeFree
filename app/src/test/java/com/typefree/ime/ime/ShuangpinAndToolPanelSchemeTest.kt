@@ -156,10 +156,11 @@ class ShuangpinAndToolPanelSchemeTest {
         assertEquals("double_pinyin_mspy", fakeClient.activeSchemaId)
         assertEquals(listOf("double_pinyin_mspy"), ensureCalls)
 
-        // Idle `;` still enters quick-symbol mode (`；` / `：`)
+        // Idle `;` enters unified quick-symbol mode (`：` primary on Space, `；` secondary on `;;` / #2)
         engine.onKey(KeyInput.CharKey(';'))
         assertEquals(";", engine.state.value.rawCode)
-        assertEquals("；", engine.state.value.candidates.first().text)
+        assertEquals("：", engine.state.value.candidates.first().text)
+        assertEquals("；", engine.state.value.candidates[1].text)
         engine.clear()
 
         // Composing `q` + `;` in MSPY spells `qing` (`请`) instead of secondary-candidate select (`起`)

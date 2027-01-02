@@ -380,6 +380,25 @@ class RimeBridge : RimeSessionClient {
         return count
     }
 
+    /** Optional all-Pinyin model; native calls share librime's process mutex. */
+    @Synchronized fun loadNeuralModel(path: String): Boolean =
+        isNativeLoaded && nativeNeuralLoad(path.toByteArray(Charsets.UTF_8))
+    @Synchronized fun unloadNeuralModel() { if (isNativeLoaded) nativeNeuralUnload() }
+    @Synchronized fun isNeuralModelLoaded(): Boolean = isNativeLoaded && nativeNeuralIsLoaded()
+    @Synchronized fun clearNeuralCache() { if (isNativeLoaded) nativeNeuralClearCache() }
+    @Synchronized fun setNeuralInspectionPoolSize(size: Int) {
+        if (isNativeLoaded) nativeNeuralPoolSize(size)
+    }
+    @Synchronized fun scoreNeuralCandidates(preceding: String, candidates: List<String>): DoubleArray? =
+        if (isNativeLoaded) nativeNeuralScore(preceding.toByteArray(Charsets.UTF_8),
+            candidates.map { it.toByteArray(Charsets.UTF_8) }.toTypedArray()) else null
+    private external fun nativeNeuralLoad(path: ByteArray): Boolean
+    private external fun nativeNeuralUnload()
+    private external fun nativeNeuralIsLoaded(): Boolean
+    private external fun nativeNeuralClearCache()
+    private external fun nativeNeuralPoolSize(size: Int)
+    private external fun nativeNeuralScore(preceding: ByteArray, candidates: Array<ByteArray>): DoubleArray?
+
     private external fun nativeInitialize(sharedDir: String, userDir: String): Boolean
     private external fun nativeDeploy(schemaId: String): Boolean
     private external fun nativeSelectSchema(schemaId: String): Boolean

@@ -1,10 +1,10 @@
-# Rime dictionary - TypeFree T9 compact high-frequency lexicon
+# Rime dictionary - t9_ice (TypeFree T9 shared 153k core lexicon, strictly isolated from ext/tencent)
 # encoding: utf-8
 
 ---
 name: t9_ice
-version: "2026-06-30"
+version: "2026.06.30"
 import_tables:
   - cn_dicts/8105
-  - cn_dicts/t9_base
+  - cn_dicts/base
 ...

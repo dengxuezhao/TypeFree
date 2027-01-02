@@ -700,13 +700,15 @@ class CandidatePaginationAndBigCharset41448Test {
 
     @Test
     fun `T9 long sentence preedit never falls back to raw digits and t9 schema disables completion with spelling_hints 64`() {
-        // 1. Verify t9.schema.yaml updated to v1.1.0, spelling_hints: 64, completion disabled
+        // 1. Verify t9.schema.yaml updated to v1.2.0, spelling_hints: 64, completion disabled, per-reading span bucketing & cn_en_t9 enabled
         val root = resolveProjectRoot()
         val t9SchemaText = File(root, "app/src/main/assets/rime/t9.schema.yaml").readText(StandardCharsets.UTF_8)
-        assertTrue(t9SchemaText.contains("version: \"1.1.0\""))
+        assertTrue(t9SchemaText.contains("version: \"1.2.0\""))
         assertTrue(t9SchemaText.contains("spelling_hints: 64"))
         assertTrue(t9SchemaText.contains("enable_completion: false"))
         assertTrue(t9SchemaText.contains("enable_word_completion: false"))
+        assertTrue(t9SchemaText.contains("max_span_homophones: 8"))
+        assertTrue(t9SchemaText.contains("table_translator@cn_en"))
 
         // 2. Verify T9PinyinHelper.formatT9Preedit decodes 9+ syllable T9 preedit cleanly even when comment is empty
         val spaced9Syllables = "944 98 926 9426 74264 548 9464 53 62"

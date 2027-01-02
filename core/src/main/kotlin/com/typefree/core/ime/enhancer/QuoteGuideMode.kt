@@ -112,6 +112,18 @@ class QuoteGuideMode(
         return QuoteGuideStepResult.Stay
     }
 
+    /**
+     * Candidate index selected by digit [ch] (`1`..`9`), shared by desktop and mobile hosts: digits only
+     * select inside pure-letter buffers (`'github` + `2`) when that candidate exists; numeric / math / date
+     * buffers (`'1234.56`, `'(125+37)*8`) and out-of-range digits return `null` so the digit is appended.
+     */
+    fun digitSelectionIndex(ch: Char): Int? {
+        if (!isActive || ch !in '1'..'9' || buffer.isEmpty()) return null
+        if (buffer.any { it !in 'a'..'z' && it !in 'A'..'Z' }) return null
+        val idx = ch - '1'
+        return if (idx < currentCandidates().size) idx else null
+    }
+
     fun onBackspace(): QuoteGuideStepResult {
         if (!isActive) return QuoteGuideStepResult.ExitCancelled
         if (isMixedEnglishMode && buffer.length <= 1) {

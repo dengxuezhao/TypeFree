@@ -148,11 +148,11 @@ replace_once(
     "void Memory::OnUnhandledKey(Context* ctx, const KeyEvent& key) {\n  if (!user_dict_ || user_dict_->readonly() || (ctx && ctx->get_option(\"_incognito\")))\n    return;"
 )
 
-# 3. Allow runtime fixed_candidate_order option to dynamically bypass user_dict lookup
+# 3. Allow runtime fixed_candidate_order / _incognito option to dynamically bypass user_dict lookup
 replace_once(
     os.path.join(cpp_dir, "librime/src/rime/gear/script_translator.cc"),
     "  bool enable_user_dict =\n      user_dict_ && user_dict_->loaded() && !IsUserDictDisabledFor(input);",
-    "  bool enable_user_dict =\n      user_dict_ && user_dict_->loaded() && !IsUserDictDisabledFor(input) &&\n      !(engine_ && engine_->context() && engine_->context()->get_option(\"fixed_candidate_order\"));"
+    "  bool enable_user_dict =\n      user_dict_ && user_dict_->loaded() && !IsUserDictDisabledFor(input) &&\n      !(engine_ && engine_->context() &&\n        (engine_->context()->get_option(\"fixed_candidate_order\") ||\n         engine_->context()->get_option(\"_incognito\")));"
 )
 PYEOF
 
@@ -160,9 +160,17 @@ PYEOF
 OVERLAY_ROOT="$CPP_DIR/patches/librime"
 if [ -d "$OVERLAY_ROOT" ]; then
     for required_rel in \
+        "src/rime/algo/syllabifier.cc" \
+        "src/rime/dict/dictionary.h" \
+        "src/rime/dict/dictionary.cc" \
+        "src/rime/dict/table.h" \
+        "src/rime/dict/table.cc" \
         "src/rime/dict/user_dictionary.h" \
         "src/rime/dict/user_dictionary.cc" \
-        "src/rime/gear/script_translator.cc"; do
+        "src/rime/gear/poet.cc" \
+        "src/rime/gear/script_translator.h" \
+        "src/rime/gear/script_translator.cc" \
+        "src/rime/lever/deployment_tasks.cc"; do
         if [ ! -f "$OVERLAY_ROOT/$required_rel" ]; then
             echo "ERROR: missing tracked librime overlay: $OVERLAY_ROOT/$required_rel" >&2
             exit 1

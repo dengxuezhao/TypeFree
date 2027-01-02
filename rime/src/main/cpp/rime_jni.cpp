@@ -3,6 +3,7 @@
 
 #include <jni.h>
 #include <rime_api.h>
+#include <rime/gear/t9_neural_rescorer.h>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -16,7 +17,9 @@
 #include <rime/lever/user_dict_manager.h>
 #endif
 
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -330,18 +333,6 @@ void applyTempSessionOptionsLocked(RimeApi* api, RimeSessionId sid) {
   api->set_option(sid, "ascii_punct", g_ascii_punct ? True : False);
 }
 
-bool verifyCompiledSchemaLocked(RimeApi* api, const std::string& schemaId) {
-  if (!api || schemaId.empty()) return false;
-  RimeConfig cfg = {nullptr};
-  if (!api->schema_open(schemaId.c_str(), &cfg)) {
-    return false;
-  }
-  char idBuf[256] = {0};
-  Bool hasId = api->config_get_string(&cfg, "schema/schema_id", idBuf, sizeof(idBuf));
-  api->config_close(&cfg);
-  return hasId == True && schemaId == idBuf;
-}
-
 std::filesystem::path utf8ToFsPath(const std::string& utf8) {
 #ifdef _WIN32
   return std::filesystem::u8path(utf8);
@@ -356,6 +347,256 @@ std::string fsPathToUtf8(const std::filesystem::path& p) {
 #else
   return p.string();
 #endif
+}
+
+constexpr double kMinTableFormatVersion = 4.0;  // librime table.cc: kTableFormatLowestCompatible = 4.0
+// librime 1.17.0 prism.cc:33,110 enforces kPrismFormatVersion = 5.0 (Prism::Load rejects < 5.0, covering < 1.0..4.0).
+constexpr double kMinPrismFormatVersion = 5.0;
+constexpr double kFormatVersionEpsilon = 1e-9;
+
+bool hasValidBinaryHeader(const std::filesystem::path& filePath,
+                          const char* expectedPrefix,
+                          double minFormatVersion,
+                          size_t minBytes = 32) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(filePath, ec)) return false;
+  const auto sz = std::filesystem::file_size(filePath, ec);
+  if (ec || sz < minBytes) return false;
+  const size_t prefixLen = std::strlen(expectedPrefix);
+  if (prefixLen >= 32) return false;
+
+  std::ifstream in(filePath, std::ios::binary);
+  if (!in.is_open()) return false;
+  char headerBuf[33] = {0};
+  in.read(headerBuf, 32);
+  const auto bytesRead = static_cast<size_t>(in.gcount());
+  if (bytesRead < 32 || std::memcmp(headerBuf, expectedPrefix, prefixLen) != 0) {
+    return false;
+  }
+  headerBuf[32] = '\0';
+  const char* verStart = headerBuf + prefixLen;
+  if (verStart[0] < '0' || verStart[0] > '9') {
+    return false;
+  }
+  char* endPtr = nullptr;
+  const double parsedVersion = std::strtod(verStart, &endPtr);
+  if (endPtr == verStart || !std::isfinite(parsedVersion)) {
+    return false;
+  }
+  return (parsedVersion + kFormatVersionEpsilon) >= minFormatVersion;
+}
+
+bool verifyDeployedRimeBinaryLocked(const std::filesystem::path& userBuild,
+                                    const std::filesystem::path& sharedBuild,
+                                    const std::string& fileName,
+                                    const char* expectedPrefix,
+                                    double minFormatVersion) {
+  std::error_code ec;
+  const auto userFile = userBuild / utf8ToFsPath(fileName);
+  if (std::filesystem::exists(userFile, ec) && !ec) {
+    // librime DeployedResourceResolver prefers user_data_dir/build over shared_data_dir/build.
+    return hasValidBinaryHeader(userFile, expectedPrefix, minFormatVersion);
+  }
+  const auto sharedFile = sharedBuild / utf8ToFsPath(fileName);
+  if (std::filesystem::exists(sharedFile, ec) && !ec) {
+    return hasValidBinaryHeader(sharedFile, expectedPrefix, minFormatVersion);
+  }
+  return false;
+}
+
+bool purgeInvalidUserBuildBinaryIfPresentLocked(const std::filesystem::path& userBuild,
+                                                const std::string& fileName,
+                                                const char* expectedPrefix,
+                                                double minFormatVersion) {
+  std::error_code ec;
+  const auto userFile = userBuild / utf8ToFsPath(fileName);
+  if (std::filesystem::exists(userFile, ec) && !ec &&
+      !hasValidBinaryHeader(userFile, expectedPrefix, minFormatVersion)) {
+    LOGW("Removing incompatible compiled Rime binary: %s", fsPathToUtf8(userFile).c_str());
+    std::filesystem::remove(userFile, ec);
+    return true;
+  }
+  return false;
+}
+
+bool hasDictSourceOrBinaryCandidateLocked(const std::string& dictName,
+                                          const std::string& tableFile,
+                                          const std::string& prismFile,
+                                          const std::filesystem::path& userBuild,
+                                          const std::filesystem::path& sharedBuild) {
+  std::error_code ec;
+  const std::string dictYaml = dictName + ".dict.yaml";
+  if (!g_user_dir.empty()) {
+    const auto userDict = utf8ToFsPath(g_user_dir) / utf8ToFsPath(dictYaml);
+    if (std::filesystem::is_regular_file(userDict, ec) && !ec) return true;
+  }
+  if (!g_shared_dir.empty()) {
+    const auto sharedDict = utf8ToFsPath(g_shared_dir) / utf8ToFsPath(dictYaml);
+    if (std::filesystem::is_regular_file(sharedDict, ec) && !ec) return true;
+  }
+  if (std::filesystem::exists(userBuild / utf8ToFsPath(tableFile), ec) && !ec) return true;
+  if (std::filesystem::exists(sharedBuild / utf8ToFsPath(tableFile), ec) && !ec) return true;
+  if (std::filesystem::exists(userBuild / utf8ToFsPath(prismFile), ec) && !ec) return true;
+  if (std::filesystem::exists(sharedBuild / utf8ToFsPath(prismFile), ec) && !ec) return true;
+  return false;
+}
+
+bool hasSchemaStableUserDictFallbackLocked(RimeApi* api, RimeConfig* cfg) {
+  RimeConfigIterator iter = {nullptr};
+  if (!api->config_begin_list(&iter, cfg, "engine/translators")) {
+    return false;
+  }
+  const std::string kTablePrefix = "table_translator@";
+  bool found = false;
+  std::error_code ec;
+  while (api->config_next(&iter)) {
+    char specBuf[256] = {0};
+    if (!api->config_get_string(cfg, iter.path, specBuf, sizeof(specBuf))) {
+      continue;
+    }
+    std::string spec(specBuf);
+    if (spec.rfind(kTablePrefix, 0) != 0) continue;
+    std::string subNs = spec.substr(kTablePrefix.size());
+    if (subNs.empty()) continue;
+    char userDictBuf[256] = {0};
+    const std::string userDictKey = subNs + "/user_dict";
+    if (!api->config_get_string(cfg, userDictKey.c_str(), userDictBuf, sizeof(userDictBuf)) ||
+        userDictBuf[0] == '\0') {
+      continue;
+    }
+    const std::string txtFile = std::string(userDictBuf) + ".txt";
+    if (!g_user_dir.empty() &&
+        std::filesystem::is_regular_file(utf8ToFsPath(g_user_dir) / utf8ToFsPath(txtFile), ec) &&
+        !ec) {
+      found = true;
+      break;
+    }
+    if (!g_shared_dir.empty() &&
+        std::filesystem::is_regular_file(utf8ToFsPath(g_shared_dir) / utf8ToFsPath(txtFile), ec) &&
+        !ec) {
+      found = true;
+      break;
+    }
+  }
+  api->config_end(&iter);
+  return found;
+}
+
+bool verifyTranslatorNamespaceBinariesLocked(RimeApi* api,
+                                             RimeConfig* cfg,
+                                             const std::string& ns,
+                                             const std::filesystem::path& userBuild,
+                                             const std::filesystem::path& sharedBuild,
+                                             bool purgeInvalidUserCopies) {
+  char dictBuf[256] = {0};
+  const std::string dictKey = ns + "/dictionary";
+  if (!api->config_get_string(cfg, dictKey.c_str(), dictBuf, sizeof(dictBuf)) ||
+      dictBuf[0] == '\0') {
+    return true;
+  }
+  const std::string dictName(dictBuf);
+  char prismBuf[256] = {0};
+  const std::string prismKey = ns + "/prism";
+  const std::string prismName =
+      (api->config_get_string(cfg, prismKey.c_str(), prismBuf, sizeof(prismBuf)) &&
+       prismBuf[0] != '\0')
+          ? std::string(prismBuf)
+          : dictName;
+
+  const std::string tableFile = dictName + ".table.bin";
+  const std::string prismFile = prismName + ".prism.bin";
+  bool purgedAny = false;
+  if (purgeInvalidUserCopies) {
+    purgedAny = purgeInvalidUserBuildBinaryIfPresentLocked(
+                    userBuild, tableFile, "Rime::Table/", kMinTableFormatVersion) ||
+                purgedAny;
+    purgedAny = purgeInvalidUserBuildBinaryIfPresentLocked(
+                    userBuild, prismFile, "Rime::Prism/", kMinPrismFormatVersion) ||
+                purgedAny;
+  }
+  const bool tableOk = verifyDeployedRimeBinaryLocked(
+      userBuild, sharedBuild, tableFile, "Rime::Table/", kMinTableFormatVersion);
+  const bool prismOk = verifyDeployedRimeBinaryLocked(
+      userBuild, sharedBuild, prismFile, "Rime::Prism/", kMinPrismFormatVersion);
+  if (!tableOk || !prismOk) {
+    if (ns == "translator" &&
+        !purgedAny &&
+        !hasDictSourceOrBinaryCandidateLocked(dictName, tableFile, prismFile, userBuild, sharedBuild) &&
+        hasSchemaStableUserDictFallbackLocked(api, cfg)) {
+      return true;
+    }
+    LOGW("verifyCompiledSchemaLocked: invalid binaries for ns='%s' (dict=%s prism=%s tableOk=%d prismOk=%d)",
+         ns.c_str(), dictName.c_str(), prismName.c_str(), tableOk ? 1 : 0, prismOk ? 1 : 0);
+    return false;
+  }
+  return true;
+}
+
+bool verifySchemaTranslatorBinariesLocked(RimeApi* api,
+                                          RimeConfig* cfg,
+                                          bool purgeInvalidUserCopies = false) {
+  const std::filesystem::path userBuild = utf8ToFsPath(g_user_dir) / "build";
+  const std::filesystem::path sharedBuild = utf8ToFsPath(g_shared_dir) / "build";
+
+  // 1. Verify primary translator (`translator/dictionary` & `translator/prism`).
+  const bool primaryOk = verifyTranslatorNamespaceBinariesLocked(
+      api, cfg, "translator", userBuild, sharedBuild, purgeInvalidUserCopies);
+  if (!primaryOk && !purgeInvalidUserCopies) {
+    return false;
+  }
+
+  // 2. Verify all secondary `script_translator@<ns>` instances in `engine/translators`.
+  RimeConfigIterator iter = {nullptr};
+  if (!api->config_begin_list(&iter, cfg, "engine/translators")) {
+    return primaryOk;
+  }
+  const std::string kPrefix = "script_translator@";
+  bool allOk = primaryOk;
+  while (api->config_next(&iter)) {
+    char specBuf[256] = {0};
+    if (!api->config_get_string(cfg, iter.path, specBuf, sizeof(specBuf))) {
+      continue;
+    }
+    std::string spec(specBuf);
+    if (spec.rfind(kPrefix, 0) != 0) continue;
+    std::string ns = spec.substr(kPrefix.size());
+    if (ns.empty() || ns == "translator") continue;
+
+    if (!verifyTranslatorNamespaceBinariesLocked(
+            api, cfg, ns, userBuild, sharedBuild, purgeInvalidUserCopies)) {
+      allOk = false;
+      if (!purgeInvalidUserCopies) {
+        break;
+      }
+    }
+  }
+  api->config_end(&iter);
+  return allOk;
+}
+
+bool verifyCompiledSchemaLocked(RimeApi* api, const std::string& schemaId) {
+  if (!api || schemaId.empty()) return false;
+  RimeConfig cfg = {nullptr};
+  if (!api->schema_open(schemaId.c_str(), &cfg)) {
+    return false;
+  }
+  char idBuf[256] = {0};
+  Bool hasId = api->config_get_string(&cfg, "schema/schema_id", idBuf, sizeof(idBuf));
+  bool binariesOk = (hasId == True && schemaId == idBuf)
+                        ? verifySchemaTranslatorBinariesLocked(api, &cfg, false)
+                        : false;
+  api->config_close(&cfg);
+  return binariesOk;
+}
+
+void purgeInvalidSchemaBinariesIfOpenableLocked(RimeApi* api, const std::string& schemaId) {
+  if (!api || schemaId.empty()) return;
+  RimeConfig cfg = {nullptr};
+  if (!api->schema_open(schemaId.c_str(), &cfg)) {
+    return;
+  }
+  verifySchemaTranslatorBinariesLocked(api, &cfg, true);
+  api->config_close(&cfg);
 }
 
 std::string findSchemaSourceFileLocked(const std::string& schemaId) {
@@ -408,6 +649,7 @@ bool deploySchemaWithDependenciesLocked(RimeApi* api, const std::string& schemaI
           if (!verifyCompiledSchemaLocked(api, depId)) {
             const std::string depPath = findSchemaSourceFileLocked(depId);
             if (!depPath.empty()) {
+              purgeInvalidSchemaBinariesIfOpenableLocked(api, depId);
               LOGI("Deploying dependency schema '%s' from %s", depId.c_str(), depPath.c_str());
               api->deploy_schema(depPath.c_str());
             }
@@ -418,6 +660,7 @@ bool deploySchemaWithDependenciesLocked(RimeApi* api, const std::string& schemaI
     api->config_close(&rawCfg);
   }
 
+  purgeInvalidSchemaBinariesIfOpenableLocked(api, schemaId);
   LOGI("Deploying target schema '%s' from %s", schemaId.c_str(), schemaPath.c_str());
   Bool deployOk = api->deploy_schema(schemaPath.c_str());
   return deployOk == True && verifyCompiledSchemaLocked(api, schemaId);
@@ -467,11 +710,17 @@ void cleanupCorruptUserDbDirsLocked() {
 
 RimeSessionId ensureTempSessionLocked(RimeApi* api, const std::string& schemaId) {
   if (!api || !g_initialized || schemaId.empty()) return 0;
-  if (g_temp_session_id != 0 && api->find_session(g_temp_session_id) && g_temp_schema == schemaId) {
+  const bool compiledOk = verifyCompiledSchemaLocked(api, schemaId);
+  if (compiledOk &&
+      g_temp_session_id != 0 &&
+      api->find_session(g_temp_session_id) &&
+      g_temp_schema == schemaId) {
     return g_temp_session_id;
   }
-  if (!verifyCompiledSchemaLocked(api, schemaId)) {
-    LOGW("ensureTempSessionLocked: '%s' not yet compiled; attempting deploy_schema", schemaId.c_str());
+  if (!compiledOk) {
+    LOGW("ensureTempSessionLocked: '%s' missing or incompatible binaries; attempting deploy_schema",
+         schemaId.c_str());
+    destroyTempSessionLocked(api);
     if (!deploySchemaWithDependenciesLocked(api, schemaId)) {
       LOGE("ensureTempSessionLocked: failed to compile '%s'", schemaId.c_str());
       return 0;
@@ -605,6 +854,65 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /* jvm */, void* /* reserved */) {
   return JNI_VERSION_1_6;
 }
 
+namespace {
+void discoverNeuralModelLocked() {
+  auto& model = rime::T9NeuralRescorer::Global();
+  model.Unload();
+  const std::string dirs[] = {g_user_dir, g_shared_dir};
+  for (const char* name : {"typefree-zh-neural-plus.tfnr", "typefree-t9-neural-plus.tfnr",
+                           "typefree-zh-neural-lt.tfnr", "typefree-t9-neural-lt.tfnr"}) {
+    for (const auto& dir : dirs) {
+      if (dir.empty()) continue;
+      const auto path = utf8ToFsPath(dir) / utf8ToFsPath(name);
+      std::error_code ec;
+      if (std::filesystem::is_regular_file(path, ec) && !ec &&
+          model.Load(fsPathToUtf8(path))) {
+        return;
+      }
+    }
+  }
+}
+}
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_typefree_rime_RimeBridge_nativeNeuralLoad(JNIEnv* env, jobject, jbyteArray path) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return rime::T9NeuralRescorer::Global().Load(jbyteArrayToStdString(env,path));
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_typefree_rime_RimeBridge_nativeNeuralUnload(JNIEnv*, jobject) {
+  std::lock_guard<std::mutex> lock(g_mutex); rime::T9NeuralRescorer::Global().Unload();
+}
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_typefree_rime_RimeBridge_nativeNeuralIsLoaded(JNIEnv*, jobject) {
+  std::lock_guard<std::mutex> lock(g_mutex); return rime::T9NeuralRescorer::Global().IsLoaded();
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_typefree_rime_RimeBridge_nativeNeuralClearCache(JNIEnv*, jobject) {
+  std::lock_guard<std::mutex> lock(g_mutex); rime::T9NeuralRescorer::Global().ClearCache();
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_typefree_rime_RimeBridge_nativeNeuralPoolSize(JNIEnv*, jobject, jint size) {
+  std::lock_guard<std::mutex> lock(g_mutex); rime::T9NeuralRescorer::SetInspectionPoolSize(size);
+}
+extern "C" JNIEXPORT jdoubleArray JNICALL
+Java_com_typefree_rime_RimeBridge_nativeNeuralScore(JNIEnv* env, jobject, jbyteArray preceding, jobjectArray texts) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (!texts || !preceding) return nullptr;
+  const jsize n = env->GetArrayLength(texts);
+  if (n < 1 || n > 32) return nullptr;
+  std::vector<std::string> candidates;
+  for (jsize i=0; i<n; ++i) {
+    auto item = static_cast<jbyteArray>(env->GetObjectArrayElement(texts,i));
+    if (!item) return nullptr;
+    candidates.push_back(jbyteArrayToStdString(env,item)); env->DeleteLocalRef(item);
+  }
+  std::vector<double> scores;
+  if (!rime::T9NeuralRescorer::Global().Score(jbyteArrayToStdString(env,preceding),candidates,&scores)) return nullptr;
+  auto result = env->NewDoubleArray(static_cast<jsize>(scores.size()));
+  if (result) env->SetDoubleArrayRegion(result,0,static_cast<jsize>(scores.size()),scores.data());
+  return result;
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_typefree_rime_RimeBridge_nativeInitialize(
     JNIEnv* env,
@@ -656,6 +964,7 @@ Java_com_typefree_rime_RimeBridge_nativeInitialize(
   cleanupCorruptUserDbDirsLocked();
   api->initialize(&traits);
   g_initialized = true;
+  discoverNeuralModelLocked();
   LOGI("librime %s initialized (shared=%s, user=%s)",
        api->get_version() ? api->get_version() : "unknown",
        g_shared_dir.c_str(),
@@ -721,6 +1030,7 @@ Java_com_typefree_rime_RimeBridge_nativeDeploy(
     }
     applySessionOptionsLocked(api, g_session_id);
   }
+  discoverNeuralModelLocked();
   LOGI("librime deploy complete (activeSchema=%s, session=%lu)",
        g_active_schema.c_str(),
        static_cast<unsigned long>(g_session_id));
@@ -741,7 +1051,8 @@ Java_com_typefree_rime_RimeBridge_nativeSelectSchema(
   g_temp_session_active = false;
   g_active_schema = target;
 
-  if (g_session_id != 0 && api->find_session(g_session_id)) {
+  const bool compiledOk = verifyCompiledSchemaLocked(api, g_active_schema);
+  if (compiledOk && g_session_id != 0 && api->find_session(g_session_id)) {
     char existingSchema[256] = {0};
     if (api->get_current_schema(g_session_id, existingSchema, sizeof(existingSchema)) &&
         g_active_schema == existingSchema) {
@@ -750,9 +1061,19 @@ Java_com_typefree_rime_RimeBridge_nativeSelectSchema(
     }
   }
 
-  if (!verifyCompiledSchemaLocked(api, g_active_schema)) {
-    LOGW("nativeSelectSchema: '%s' not yet compiled; attempting deploy_schema",
+  if (!compiledOk) {
+    LOGW("nativeSelectSchema: '%s' not yet compiled or incompatible binary version; attempting deploy_schema",
          g_active_schema.c_str());
+    // Destroy existing sessions holding stale Table/Prism instances before recompiling so
+    // librime loads the rebuilt binaries cleanly into the newly created session.
+    destroyProbeSessionLocked(api);
+    destroyTempSessionLocked(api);
+    if (g_session_id != 0) {
+      if (api->find_session(g_session_id)) {
+        api->destroy_session(g_session_id);
+      }
+      g_session_id = 0;
+    }
     if (!deploySchemaWithDependenciesLocked(api, g_active_schema)) {
       LOGE("nativeSelectSchema: failed to compile '%s'", g_active_schema.c_str());
       return JNI_FALSE;
@@ -850,7 +1171,45 @@ Java_com_typefree_rime_RimeBridge_nativeProcessKeyText(
   api->clear_composition(sid);
   if (seq.empty()) return JNI_TRUE;
 
-  Bool ok = api->simulate_key_sequence(sid, seq.c_str());
+  // Fast batch composition path for multi-character sentence Pinyin / Double Pinyin / T9
+  // replay (`seq.size() >= 2`): `api->set_input` updates `Context` in a single `Compose()`
+  // pass instead of running N intermediate full graph + Poet evaluations per character.
+  bool canBatchSetInput =
+      seq.size() >= 2 &&
+      RIME_API_AVAILABLE(api, set_input) &&
+      api->get_option(sid, "ascii_mode") == False;
+  if (canBatchSetInput) {
+    if (g_active_schema == "t9") {
+      canBatchSetInput = (seq[0] != '\'');
+      for (size_t i = 0; canBatchSetInput && i < seq.size(); ++i) {
+        const char c = seq[i];
+        canBatchSetInput =
+            (c >= 'a' && c <= 'z') || (c >= '2' && c <= '9') || c == '\'';
+      }
+    } else if (g_active_schema == "rime_ice") {
+      canBatchSetInput = (seq[0] >= 'a' && seq[0] <= 'z' && seq[0] != 'v');
+      for (size_t i = 0; canBatchSetInput && i < seq.size(); ++i) {
+        const char c = seq[i];
+        canBatchSetInput = (c >= 'a' && c <= 'z') || c == '\'';
+      }
+    } else if (g_active_schema.rfind("double_pinyin", 0) == 0) {
+      const bool allowSemicolon =
+          (g_active_schema == "double_pinyin_mspy" ||
+           g_active_schema == "double_pinyin_sogou" ||
+           g_active_schema == "double_pinyin_ziguang");
+      canBatchSetInput = (seq[0] >= 'a' && seq[0] <= 'z');
+      for (size_t i = 0; canBatchSetInput && i < seq.size(); ++i) {
+        const char c = seq[i];
+        canBatchSetInput =
+            (c >= 'a' && c <= 'z') || c == '\'' || (allowSemicolon && c == ';');
+      }
+    } else {
+      canBatchSetInput = false;
+    }
+  }
+
+  Bool ok = canBatchSetInput ? api->set_input(sid, seq.c_str())
+                             : api->simulate_key_sequence(sid, seq.c_str());
   drainCommitLocked(api, sid);
   return ok ? JNI_TRUE : JNI_FALSE;
 }
@@ -1327,6 +1686,8 @@ Java_com_typefree_rime_RimeBridge_nativeFinalize(
     JNIEnv* /* env */,
     jobject /* thiz */) {
   std::lock_guard<std::mutex> lock(g_mutex);
+  rime::T9NeuralRescorer::Global().Unload();
+  rime::T9NeuralRescorer::SetInspectionPoolSize(0);
   RimeApi* api = rime_get_api();
   if (!api) return;
 

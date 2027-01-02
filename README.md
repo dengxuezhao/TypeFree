@@ -9,164 +9,184 @@
 </p>
 
 <p align="center">
-  <b>本地优先的双引擎输入法 × 端侧离线 / 自有 Key AI 语音与写作（Android · Windows · macOS）</b><br/>
-  毫秒级原生 <code>librime</code> 与智能英文打字 · 零 Key 离线语音净写（<code>sherpa-onnx</code> + <code>llama.cpp</code>）· 零订阅 · 零中心服务器 · 零埋点
+  <b>把中文与形码打字体验打磨到位，再把剪贴板、手机电脑直连、客制化手感与免月租 AI 装进同一个本地输入法。</b><br/>
+  原生支持 <b>Android · Windows · macOS</b> · 无中心服务器 · 无打字上传 · 无广告埋点 · 核心永久免费（Pro 一次买断，拒绝订阅）
 </p>
 
 <p align="center">
-  <a href="https://github.com/dengxuezhao/TypeFree/releases/latest"><img src="https://img.shields.io/badge/Release-v4.1.1-10B981?style=flat-square&logo=github" alt="Release v4.1.1" /></a>
+  <a href="https://github.com/dengxuezhao/TypeFree/releases/latest"><img src="https://img.shields.io/badge/Release-v4.1.4-10B981?style=flat-square&logo=github" alt="Release v4.1.4" /></a>
   <a href="https://play.google.com/store/apps/details?id=com.typefree.ime"><img src="https://img.shields.io/badge/Google_Play-TypeFree-34A853?style=flat-square&logo=google-play&logoColor=white" alt="Get it on Google Play" /></a>
   <a href="https://typefree.xuezhao.space/?lang=zh"><img src="https://img.shields.io/badge/Website-typefree.xuezhao.space-0EA5E9?style=flat-square" alt="Website" /></a>
   <img src="https://img.shields.io/badge/Platforms-Android_%7C_Windows_%7C_macOS-6366F1?style=flat-square" alt="Platforms" />
-  <img src="https://img.shields.io/badge/Local_AI-sherpa--onnx_+_llama.cpp-F59E0B?style=flat-square" alt="Local AI" />
+  <img src="https://img.shields.io/badge/Privacy-Zero_Server_%C2%B7_Zero_Telemetry-F59E0B?style=flat-square" alt="Zero Telemetry" />
   <a href="https://discord.gg/4GwE7Rk4uZ"><img src="https://img.shields.io/badge/Discord-Join_Community-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord" /></a>
   <img src="https://img.shields.io/badge/License-GPL_v3.0-blue?style=flat-square" alt="GPL-3.0" />
 </p>
 
 <p align="center">
-  <a href="https://typefree.xuezhao.space/?lang=zh"><b>🏠 官网与三端下载</b></a> ·
+  <a href="https://typefree.xuezhao.space/?lang=zh"><b>⬇️ 官网三端下载</b></a> ·
   <a href="https://play.google.com/store/apps/details?id=com.typefree.ime"><b>▶ Google Play</b></a> ·
-  <a href="https://github.com/dengxuezhao/TypeFree/releases/latest"><b>📦 GitHub Releases (APK)</b></a> ·
+  <a href="https://github.com/dengxuezhao/TypeFree/releases/latest"><b>📦 GitHub Release (APK)</b></a> ·
   <a href="docs/features-guide.md"><b>📘 手机使用手册</b></a> ·
   <a href="https://typefree.xuezhao.space/docs/desktop/"><b>🖥️ 电脑版指南</b></a> ·
+  <a href="docs/hidden-tricks-and-shortcuts-guide.md"><b>✨ 隐藏效率技巧</b></a> ·
   <a href="https://typefree.xuezhao.space/pro.html?lang=zh"><b>💎 免费与 Pro 对比</b></a> ·
   <b>QQ 群：<code>801143863</code></b>
 </p>
 
-> 🚀 **v4.1.1 三端正式版已发布**：**Windows**（64/32 位双架构原生 TSF）与 **macOS**（Apple 官方公证版）桌面输入法现已在官网开放下载，**[Android Google Play](https://play.google.com/store/apps/details?id=com.typefree.ime)** 正式版已上架。三端基础打字、离线语音净写与自带 API 永久免费；跨端 Pro 买断首发早鸟价 **`¥29 / ¥68 / ¥108`** 持续至 **2027 年 1 月 1 日 24:00**（1 月 2 日起恢复 `¥48 / ¥98 / ¥148`），详见 [typefree.xuezhao.space/pro.html](https://typefree.xuezhao.space/pro.html?lang=zh)。
+### ⚡ 一眼看懂 TypeFree 有什么
 
----
-
-## 💡 为什么选择 TypeFree？
-
-市面上的输入法往往让人两难：**传统商业输入法**词库顺手，但伴随云端上传与广告打扰；**新兴 AI 语音键盘**动辄收取 `¥60–¥100/月` 的订阅费，且所有语音都经过厂商服务器中转；**传统开源 Rime 客户端**干净自由，但配置门槛高、缺少好用的语音听写与跨端同步。
-
-TypeFree 把这三件事做成了一个开箱即用的工具：
-- **平时打字快而跟手**：无需手写 YAML，开箱即用雾凇全拼、原生九键 T9、6 种双拼、智能英文滑行输入，一键加装五笔 / 虎码 / 键道或导入自己的小鹤音形等 Rime 方案包。
-- **说话自动去口水词，断网也能 ¥0 用**：内置本机离线语音识别与微调 `Qwen 0.8B` 净写模型，飞行模式下也能把“呃、那个、不对重说”整理成通顺文字；想更快更聪明，直接填你自己的 API Key 直连官方接口，没有中间商赚差价。
-- **手机与电脑直接加密互联，不经过任何云端服务器**：同一 Wi‑Fi（或无网蓝牙）扫码即连——拿手机当电脑的无线语音麦克风、双向复制粘贴文字图片、手机拍照识字直接打进电脑光标。
-
----
-
-## 📸 界面预览
+- **⌨️ 免写 YAML 的全方案中文与形码底座**：原生 C++ `librime` + 智能英文双引擎。开箱自带全拼、原生九键 T9、6 套双拼，一键加装 **五笔 86 / 虎码 / 星空键道 6 / 仓颉**，支持直接导入 **小鹤音形** 等 `.zip` 方案包与明文词表热加载；内置本地神经整句重排、邻键按偏自动救回、**选错词 15 秒一键撤回恢复原编码重选**。
+- **🛠️ 老手爱不释手的盲打效率机关**：全方案 `;` 快符（成对括号自动居中、空括号一次退格双删、`;mq` 秒出 `①`–`⑩`）、`/` 动态模板与前后 10 年日期农历漫游、`/fi` 剪贴板反查生僻字拆码、打字顺手敲 `125*8=` 自动算账、大写人民币转换、`u` 笔画/`uU` 偏旁拆字查读音、拼音反引号形码筛字与形码反引号通配符查码。
+- **📋 智能剪贴板 2.0 与桌面悬浮便签**：200 条图文历史（单条 `6,000` 字完整保留代码/YAML 首尾缩进）、短信验证码与取件码顶栏胶囊一键贴、**「大爆炸」拆词自由划选组合**，电脑端支持把常用条目钉成**桌面悬浮置顶贴纸**。
+- **📱 全形态屏幕适配 & 客制化轴音皮肤**：折叠屏/平板 `600dp` 宽窄双配列（展开自动切分体键盘）、外接物理键盘 `44dp` 单行候选条、零悬浮窗权限拖拽小键盘与**横屏游戏键盘**；内置 **25 套跨端皮肤**（含 `.tfpack` 动态音效包）、**5 款实时合成机械轴体音**、拖边线无级调高度与手机 2D 自由改键。
+- **🔗 手机 ↔ Win / Mac 点对点直连 & 加密云同步**：同一 Wi‑Fi 或无网蓝牙扫码直连（零服务器中转）——**手机直接充当台式机无线麦克风**、双向图文剪贴板、手机拍文档自动 OCR 打进电脑光标、办公电脑“只进不出”单向锁；词库、置顶词与 `<= 512 KB` 自定义拼音词表支持经自有 WebDAV（`.tfsync`）端到端加密同步与历史快照回滚。
+- **🤖 免月租离线语音、键盘内问 AI 与 ✦ 回复军师**：飞行模式可免费跑本机离线语音识别与口语去口水词（60 秒内改错一次自动记入热词，与打字词库互通），或填自己的 API Key `0.3s` 实时流式听写（附跨应用悬浮语音球）；键盘内可直接呼出不误发的 **🔍 问 AI 卡片**，以及按需本地打码脱敏读屏、结合联系人关系生成高情商草稿的 **✦ Jev 军师**。
 
 <table>
   <tr>
     <td align="center" width="25%">
-      <img src="docs/screenshots/voice-dictation.webp" alt="AI 语音净写与实时翻译" width="100%" /><br/>
-      <sub><b>0.3s 语音净写与快译</b></sub>
+      <img src="docs/screenshots/keyboard-26key.webp" alt="原生 Rime 全方案打字与神经整句重排" width="100%" /><br/>
+      <sub><b>全方案盲打 · 神经重排与邻键救回</b></sub>
     </td>
     <td align="center" width="25%">
-      <img src="docs/screenshots/keyboard-26key.webp" alt="26 键双引擎键盘" width="100%" /><br/>
-      <sub><b>原生 Rime + 智能英文</b></sub>
+      <img src="docs/screenshots/theme-bazaar.webp" alt="机械轴音效、25 套皮肤与 2D 自由配列" width="100%" /><br/>
+      <sub><b>机械轴音 · 25 套皮肤与 2D 自由改键</b></sub>
     </td>
     <td align="center" width="25%">
-      <img src="docs/screenshots/offline-ai.webp" alt="零 Key 端侧离线 AI" width="100%" /><br/>
-      <sub><b>免 Key 断网离线语音 AI</b></sub>
+      <img src="docs/screenshots/offline-ai.webp" alt="本地离线引擎与零出网隐私锁" width="100%" /><br/>
+      <sub><b>零服务器 · 飞行模式可用本地引擎</b></sub>
     </td>
     <td align="center" width="25%">
-      <img src="docs/screenshots/theme-bazaar.webp" alt="客制化主题集市" width="100%" /><br/>
-      <sub><b>机械轴音 · 皮肤与自由配列</b></sub>
+      <img src="docs/screenshots/voice-dictation.webp" alt="跨端语音协同、问 AI 与军师助手" width="100%" /><br/>
+      <sub><b>键盘内问 AI · ✦ 军师与流式语音</b></sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## ✨ 五大核心能力
+## ⬇️ 三端下载与 3 分钟上手
 
-- **⌨️ 双引擎本地打字（全平台离线可用）**
-  原生 C++ `librime 1.17.0 + Lua` 搭配独立智能英文引擎（滑行输入 / 拼写纠错 / 词组预测）。开箱内置雾凇全拼、原生九键 T9、6 种双拼，集市一键安装五笔 86、虎码、星空键道 6、仓颉等开源方案，也支持一键导入 `.zip` 完整 Rime 方案包与 `.dict.yaml` / `.tsv` 扩展词库。
-- **🎙️ 免 Key 离线语音净写 + 自带 API（BYOK）极速流式**
-  独立 `:local_ai` 进程内置 8 款 `sherpa-onnx` 离线听音模型与微调 `Qwen 0.8B` 离线净写模型（永久免费、零流量）；也可填入 DeepSeek、阿里云百炼、火山豆包、Google Gemini、OpenAI 或内网 Ollama 的 Key，获得约 `0.3s` 边说边出字、零读屏 **✍️ 帮写**、**🪄 选中改写** 与键盘内 **🔍 问 AI**。
-- **⚡ 跨应用悬浮语音球 & 高效输入百宝箱**
-  不用切换当前键盘，悬浮语音球在任意 App 里支持“短按免提 / 长按按住说”、实时双行字幕与一键撤回；内置 200 条图文剪贴板（自动提取短信验证码与取件码、大爆炸分词重组）、26 键上滑/长按三向手势、`;` 快符表、`/` 动态常用语模板与算式自动计算。
-- **🔗 手机 ↔ Windows / macOS 零服务器互联（Pro）**
-  扫码建立局域网 mTLS 双向加密直连（公司 Wi‑Fi 隔离或断网时自动切蓝牙 BLE）：支持手机充当电脑无线麦克风、双向图文剪贴板、手机拍图 OCR 直传电脑光标、办公电脑“只进不出”单向锁，以及 WebDAV（`.tfsync`）端到端加密云同步与历史快照一键回滚。
-- **🎨 跨端皮肤集市、机械轴音效与 2D 自由改键**
-  集市提供 **25 套跨端皮肤**（含支持动态立绘与多轨音效的 `.tfpack` 富媒体主题）、5 款 `44.1kHz` 实时合成机械轴体音、手机 2D 自由坐标改键与离线二维码扫码分享；配套主题制作 CLI 与搜狗 `.scel` 词库转换 AI Skill 已在 [`dengxuezhao/typefree-bazaar`](https://github.com/dengxuezhao/typefree-bazaar) 开源。
-
-### 🆕 v4.1.1 最新升级亮点
-
-- **全端中英文词库与词级语法模型大升级**：内置升级 `15.3 万` 精选中文主词库、九键 `t9_ice` 独立高频词表、`10.1 MB` 词级语法模型 `typefree-zh-hans-lt.gram`（并上线 `31 MB` 进阶 `plus.gram` 按需下载）与 `librime` C++ 贝叶斯个人词频防老化平滑；同步升级 `29,200` 英文带词频主表、下一词 Bigram 联想、1-edit 邻键容错，以及 `@` 邮箱/网址/自定义词头无打扰智能触发补全。
-- **Android 折叠屏双槽位、外接物理键盘、零权限悬浮与单手模式**：支持 `600dp` 宽窄屏独立配列与紧凑垫高、外接蓝牙/磁吸物理 QWERTY 键盘 `~44dp` 单行候选条、零悬浮窗权限原生 IME 悬浮拖拽键盘、左右单手缩窄模式与点击拼音预编辑区移光标改字。
-- **macOS & Windows 剪贴板 2.0、长稳内存与蓝牙近场流控加固**：双桌面端上线剪贴板大爆炸分词与悬浮置顶贴纸窗、大幅降低主程序长驻内存与剪贴板空闲轮询开销，修复 Windows Word/WebView2 混合焦点稳定性，以及笔记本休眠唤醒蓝牙近场自愈与大体积词库同步流控。
-
-> 完整版本演进记录（`v2.5.0 – v4.1.1`）请见 👉 **[CHANGELOG.md](CHANGELOG.md)**。
-
----
-
-## 🚀 下载与 3 步快速上手
-
-### 1. 选择你的平台下载
-
-| 平台 | 下载渠道 | 适用版本与说明 |
+| 平台 | 下载入口 | 系统要求与说明 |
 | :--- | :--- | :--- |
-| **Android 手机 / 平板** | [官方网站直连](https://typefree.xuezhao.space/?lang=zh) · [Google Play](https://play.google.com/store/apps/details?id=com.typefree.ime) · [GitHub Releases](https://github.com/dengxuezhao/TypeFree/releases/latest) | Android 8.0+；提供 **官方完整版 APK / Google Play 版**（推荐，含免费核心 + 14 天跨端 Pro 体验）与 **纯开源版 `foss-libre.apk`**（同签名可随时无损互刷） |
-| **macOS 电脑** | [官方网站下载 `.dmg`](https://typefree.xuezhao.space/?lang=zh) | Apple Silicon（M1–M4）、macOS 14.0+；已通过 Apple Developer ID 签名与官方公证，双击内置向导一键安装/升级 |
-| **Windows 电脑** | [官方网站下载 `Setup.exe`](https://typefree.xuezhao.space/?lang=zh) | Windows 10 / 11（64 位 `x64`）；一键自动注册 64/32 位系统 TSF 输入法（亦提供免安装便携 `.zip`） |
+| **Android 手机 / 平板** | [官方网站高速直连](https://typefree.xuezhao.space/?lang=zh) · [Google Play](https://play.google.com/store/apps/details?id=com.typefree.ime) · [GitHub Releases](https://github.com/dengxuezhao/TypeFree/releases/latest) | Android 8.0+；日常打字、效率工具、离线语音与自带 Key 永久免费（新装赠 14 天跨端 Pro 体验） |
+| **macOS 电脑** | [官方网站下载 `.dmg`](https://typefree.xuezhao.space/?lang=zh) | Apple Silicon（M1–M4）、macOS 14.0+；通过 Apple 官方公证，双击内置向导一键安装或升级 |
+| **Windows 电脑** | [官方网站下载 `Setup.exe`](https://typefree.xuezhao.space/?lang=zh) | Windows 10 / 11（64 位 `x64`）；一键自动注册 64/32 位原生 TSF 输入法（亦提供免安装便携包） |
 
-### 2. 三步开用（不到 3 分钟）
+1. **装好就能爽快盲打**：跟随 3 步向导启用键盘，选定全拼、九键、双拼或一键安装五笔/虎码（也可导入自己的 `.zip` 方案包），全部输入功能离线即用。
+2. **手机电脑扫码互通（可选）**：电脑端打开 `手机互联` 显示二维码，手机端扫码即可共享剪贴板、词库配置与无线麦克风（各设备各自的皮肤和输入方案互不顶掉）。
+3. **开启本地或自有 Key AI（可选，零月租）**：想断网免费用语音可在 `本机离线引擎` 一键下载 `SenseVoiceSmall + Qwen 0.8B`；想用云端大模型可在 `模型与 API` 填入自己的 Key（自动拉取并匹配推荐模型，无中间商加价）：
 
-1. **按引导启用输入法**：打开应用跟随 3–4 步向导启用 TypeFree，选好全拼、双拼、九键或形码即可直接离线打字。
-2. **开启零成本离线语音（可选，免注册）**：进入 `语音与 AI → 模型与 API → 本机离线引擎`，一键下载 `SenseVoiceSmall`（听音）+ `Qwen 0.8B`（去口水词净写），断网也能免费语音输入。
-3. **接入云端极速流式 AI（可选，自带 Key）**：在 `模型与 API` 选择服务商粘贴你的 API Key，系统会自动探测匹配模型，也可点 **⚡ 1-Token 测速** 检验真实延迟：
+<details>
+<summary>🔌 展开查看推荐的离线 / 云端 API 模型搭配表（含零充值领国内免费额度教程）</summary>
 
-| 你的需求 | 推荐听音（一阶段 STT） | 推荐润色 / 帮写 / 问 AI（二阶段 LLM） | 体验特点 |
+| 你的使用偏好 | 听音识别（一阶段） | 文本处理 / 问 AI / 军师（二阶段） | 实际体验 |
 | :--- | :--- | :--- | :--- |
-| **零花钱、音频不出本机** | 本机 `SenseVoiceSmall` / `Paraformer` | 本机 `Qwen 0.8B`（免费） | `¥0` API 费，飞行模式可用 |
-| **国内 1 把 Key 边说边出字** | 阿里云百炼 `paraformer-realtime-v2` | 通义千问 `qwen-turbo-latest` | 单 `sk-` Key 搞定实时流式听写与视觉军师 |
-| **国内极致口语 + DeepSeek 文笔** | 火山豆包 `SeedASR 2.0`（或本机离线听音） | DeepSeek `deepseek-chat` | 边说边出字（或零语音上传）+ DeepSeek 润色 |
-| **DeepSeek 最简 1 把 Key** | DeepSeek `/v1/tools/asr` | DeepSeek `deepseek-chat` | 仅填 1 把 DeepSeek Key 通吃听写与写作 |
-| **海外 1 把 Key 实时流式** | Google `Gemini Live WebSocket` | `gemini-3.5-flash-lite` | 单 Key 实时流式 + 多模态支持 |
+| **完全免费、数据不出本机** | 本机 `SenseVoiceSmall` / `Paraformer` | 本机 `Qwen 0.8B`（免费） | `¥0` 接口费，飞行模式可用 |
+| **国内 1 把 Key 实时全能** | 阿里云百炼 `paraformer-realtime-v2` | 通义千问 `qwen-turbo-latest` | 单 `sk-` Key 搞定流式听写与识图军师 |
+| **口语高准度 + DeepSeek 文笔** | 火山豆包 `SeedASR 2.0`（或本机离线听音） | DeepSeek `deepseek-chat` | 边说边出字（或零语音上传）+ 自然书面表达 |
+| **DeepSeek 最简 1 把 Key** | DeepSeek `/v1/tools/asr` | DeepSeek `deepseek-chat` | 只填 1 把 DeepSeek Key 通吃语音与键盘 AI |
+| **海外 1 把 Key 实时流式** | Google `Gemini Live WebSocket` | `gemini-3.5-flash-lite` | 单 Key 实时双向流式 + 多模态支持 |
 
-> 保姆级配 Key 与**零充值白嫖国内免费 API 额度（硅基流动 / 百炼百万额度 / 智谱免费 GLM）**手把手教程，见 👉 **[国内直连 API 与免费额度配置指南](docs/domestic-api-setup-guide.md)** · 导入小鹤音形等第三方方案请在 `键盘 → 词库 → 导入 Rime 方案包 (.zip)` 导入官方合法挂接包。
+> 没有 Key？查看 **[零充值领取国内免费 API 额度与手把手配置指南（硅基流动 / 百炼 / 智谱免费模型）](docs/domestic-api-setup-guide.md)**。
+
+</details>
 
 ---
 
-## 📦 免费版、纯开源版与 Pro 买断边界（Open-Core）
+## 💡 为什么要做 TypeFree？
 
-**日常打字、本机离线语音净写与自带 API Key 在 Android、Windows、macOS 三端均永久免费。** 新装官方完整版额外赠送 **14 天全功能 Pro 与跨端互联体验**，到期后自动回到永久免费基础版，绝不锁死输入法。
+挑主力输入法时，大多数人一直卡在三个遗憾里：
+- **主流商业输入法**词库和周边工具齐全，但代价是打字记录上云、个性化广告与臃肿后台；
+- **传统开源 Rime 客户端**干净自由、对双拼与形码友好，但手改 YAML 门槛高，缺少好用的九键、剪贴板分词、跨端协同和现代 AI 工具；
+- **新兴 AI 键盘**只盯着语音卖 `¥60–¥100/月` 的订阅费，平时正经打字的手感、词库与码表支持却往往很粗糙。
 
-| 功能范围 | 纯开源版 (`foss-libre` · Android) | 官方完整版（永久免费基础档 · 三端） | 官方完整版（Pro 一次买断 · 多端通用） |
-| :--- | :---: | :---: | :---: |
-| 全拼 / 双拼 / 九键 T9 / 五笔虎码 / 导入 Rime 方案 / 智能英文 | ✅ 永久免费 | ✅ 永久免费（手机 + Win + Mac） | ✅ 永久免费 |
-| 8 款离线语音识别 + `Qwen 0.8B` 离线净写 | ✅ 永久免费 | ✅ 永久免费（手机 + Win + Mac） | ✅ 永久免费 |
-| 自带 API Key（语音流式 / 帮写 / 改写 / 问 AI）+ 近 7 天统计 | ✅ 永久免费 | ✅ 永久免费（手机 + Win + Mac） | ✅ 永久免费 |
-| ✦ Jev 军师（按需脱敏读屏生成高情商回复草稿） | — | 🎁 14 天畅玩 + 赠 30 次 | ✅ 不限次数永久解锁 |
-| `Qwen 2B / 4B` 进阶本地大模型 + 主题/2D 配列定制工坊 + 365 天统计 | — | 🎁 14 天畅玩 | ✅ 永久解锁 |
-| 手机 ↔ 电脑零服务器互联（无线麦 / 双向剪贴板 / 拍图 OCR / 蓝牙） | — | 🎁 14 天畅玩 | ✅ 多机席位通用（互联需各占 1 席） |
-| WebDAV（`.tfsync`）端到端加密云同步 & 邮箱免密换机解绑 | — | — | ✅ 永久解锁 |
+TypeFree 从第一天起就先做一款**每天敲几千字都顺手的主力输入法**，再把跨端互联、客制化手感与不收月租的本地/自有 Key AI 做成原生内建能力。
 
-> 💎 **一次买断，拒绝订阅制**：首发早鸟价 **1 台设备 `¥29` · 3 台跨端主力版 ⭐ `¥68` · 5 台多机版 `¥108`**（优惠截至 `2027-01-01`，`1 月 2 日`起恢复 `¥48 / ¥98 / ¥148`；支持绑定邮箱免密恢复、随时自助解绑换机与补差升级）→ **[查看详情与共创免费领码活动](https://typefree.xuezhao.space/pro.html?lang=zh)**。
+---
+
+## 🔍 核心能力细看
+
+### 1. ⌨️ 打字底座：全拼、九键、双拼、形码与英文都不将就
+- **整句更准、手滑能救**：内置 15.3 万精选中文词库（可按需一键扩充 58 万完整雾凇词库、腾讯词向量与 41448 大字集，生僻字分层不霸屏）、8 万高频多字短语表与 `7.6 MB` 本地 INT8 神经整句重排模型，单键响应 `< 12 ms`；全拼/双拼具备实时键帽触点几何 + 音系双层纠错，按偏邻键不用退格重打；超长句自动滑窗锁定稳定前文，点击拼音串即可把光标移回中间改字。
+- **重度形码与双拼玩家友好**：五笔 86、虎码、星空键道 6、一码、仓颉五代一键安装，合法小鹤音形 `.zip` 方案包一键挂接（支持 `o*` 快捷指令、四码空码逆切分、连续置顶调序、累计打满 3 次防脏词自动造词，手机文件管理器或电脑编辑器保存明文词表 1 秒热生效）；6 套双拼支持切换“显示双拼原码 / 展开全拼”与反引号辅助码一秒筛同音字。
+- **真正好用的中英混输与英文引擎**：内置 2.9 万带词频英文主表（保留 `GitHub`、`TypeScript`、`macOS` 原生大小写），支持手指滑行输入、空格后下一词联想、`1-edit` 邻键/换位容错、`做PPT` / `连WiFi` / `调API` 等混输词表、可选中英数字间自动补空格（「盘古之白」）及中文态 `CapsLock` 大写直出。
+
+### 2. 🛠️ 效率百宝箱：少切面板、少摸鼠标的快捷机关
+- **`;` 快符、成对括号与 15 秒反悔重选**：26 键上滑字母直接出标点/成对括号并把光标停在正中间，光标在紧邻空括号/引号中间按一次退格同时删两侧；空码敲 `;` 盲打符号与圆圈数字 `①`–`⑩`；刚按空格发现选错重码词，**15 秒内手机退格键上滑（电脑按 `Ctrl + Backspace` / `⌃⌫`）即可撤回已上屏错词并恢复刚才的拼音/编码重选**。
+- **`/` 动态模板、查拆码与免开计算器**：空码敲 `/` 呼出快捷菜单——`/rq` 输出日期星期农历（未上屏前按 `-`/`=` 可在前后 ±10 年逐天翻查）、`/fi` 一键反查剪贴板生僻字拆码，个人常用语支持 `{{date}}`、`{{clipboard}}`、`{{cursor}}` 光标定位与语音暗号展开；输入框敲 `125*8=` 自动算出结果，电脑空码按单引号 `'1234.56`（手机拼音 `v1234.56`）秒转财务大写人民币，不会读的字敲 `uUhuohuo`（火+火）直接拆偏旁查字注音，还支持 `@` 邮箱后缀与网址无打扰触发补全。
+- **剪贴板 2.0**：支持 200 条图文记录、`6,000` 字保缩进粘贴、短信验证码/取件码胶囊提取、**大爆炸分词自由圈选**，以及 macOS / Windows **桌面悬浮置顶贴纸卡片**。
+
+### 3. 📱 跨设备与多形态硬件：折叠屏、外接键盘、游戏悬浮与点对点互联
+- **多形态屏幕与外设自适应**：Android 按 `600dp` 宽度自动切换窄屏与折叠屏/平板宽屏独立配列（支持左右分体人体工学键盘与九键左右停靠），连上蓝牙/磁吸物理键盘自动变为 `44dp` 单行候选条；内置免申请系统悬浮窗权限的原生拖拽小键盘与**横屏游戏悬浮键盘**；电脑端提供不抢焦点的原生候选窗与光标旁轻量中/英状态微浮标。
+- **手机 ↔ Windows / macOS 零服务器互联**：局域网双向 mTLS 扫码配对（Wi‑Fi 隔离或断网自动切蓝牙 BLE），支持台式机快捷键唤起**手机充当电脑无线麦克风**、双向图文剪贴板、手机拍照识字直传电脑光标与办公电脑“只进不出”单向隔离锁。
+- **防误删端到端加密云同步**：通过你自己的坚果云 / Nextcloud / NAS WebDAV（`.tfsync` 本地加密）同步个人置顶词、自造词、常用语、API 密钥库与 `<= 512 KB` 自定义拼音词表，自动保留历史快照供一键回滚，且手机与电脑各自的皮肤和输入方案独立不互顶。
+
+### 4. 🎨 客制化手感 & 🤖 克制好用的键盘内 AI
+- **外观、轴音与键位工坊**：集市提供 25 套跨端皮肤（含动态立绘与多轨音效 `.tfpack` 包）、5 款 `44.1kHz` 实时合成机械轴体音（麻将音、青轴、静电容、带铜铃老式打字机、水滴音）、三档震感、微信式拖边线调键盘高矮垫高、手机 2D 自由坐标改键与离线二维码分享（配套 CLI 与搜狗 `.scel` 词库转换工具开源于 [`dengxuezhao/typefree-bazaar`](https://github.com/dengxuezhao/typefree-bazaar)）。
+- **键盘内 AI 与语音（按需开启，绝不越界）**：
+  - **🔍 顶栏问 AI**：答案显示在键盘内部卡片，绝不误发到聊天群，看完一键清空或引用；
+  - **✦ Jev 回复军师**：平时绝不后台读屏，仅点击瞬间读取当前可见对话并在本机自动打码隐去手机号/身份证/银行卡/邮箱，结合联系人关系备注生成多风格回复草稿（绝不自动点发送）；
+  - **✍️ 帮写、选中改写与免月租语音**：支持本机免费离线听写净写或自有 Key `0.3s` 流式听写、上滑麦克风实时外语快译、语音改错 60 秒自动记入热词，以及免切键盘的跨应用悬浮语音球。
+
+---
+
+## 🆕 `v4.1.4` 本次更新速览
+
+- **整句重排与词库**：三端内置 `7.6 MB` 本地 INT8 神经整句重排模型（`TFNR-LT`）与 8 万高频多字短语表，重构低延迟扁平束搜索解码器，可在词库设置页查看实时启用状态。
+- **双层纠错与超长句滑窗**：新增全拼/双拼键帽触点与音系双层纠错、九键扩展词极速索引及全拼/双拼/九键超长句滑窗前缀冻结，统一 8 份职场中英混输词表。
+- **标点与词表同步**：全方案统一 `;` 快符引导与空成对括号/引号单次退格双删；`<= 512 KB` 自定义拼音词表（`user_*.dict.yaml`）纳入 `.tfsync` 跨端加密同步。
+- **手机与桌面体验打磨**：Android 新增横屏游戏悬浮键盘、优化自由小窗贴底键盘布局、剪贴板升至 `6,000` 字并完整保留代码缩进；macOS 与 Windows 新增光标旁中/英微浮标、模型列表一键拉取自动匹配，并恢复中文态 `CapsLock` 大写直出。
+
+> 完整历史版本记录（`v2.5.0 – v4.1.4`）请见 👉 **[CHANGELOG.md](CHANGELOG.md)**。
+
+---
+
+## 📦 永久免费版与 Pro 一次买断（Open-Core）
+
+**日常打字、全部码表与盲打效率工具、智能剪贴板、本机离线语音及自带 API Key 在 Android、Windows、macOS 三端均永久免费。** 新装额外赠送 **14 天全功能 Pro 与手机电脑互联体验**，到期后自动回到永久免费基础版，绝不锁死键盘或限制打字。
+
+| 功能范围 | 永久免费基础版（手机 + Win + Mac） | Pro 一次买断（多设备席位通用） |
+| :--- | :---: | :---: |
+| 全拼 / 双拼 / 九键 T9 / 五笔虎码 / 导入 `.zip` 方案 / 智能英文 | ✅ 永久免费 | ✅ 永久免费 |
+| `;` 快符 / `/` 动态模板 / 计算器 / 拆字反查 / 200 条大爆炸剪贴板 | ✅ 永久免费 | ✅ 永久免费 |
+| 内置神经整句重排 + 8 款离线语音识别 + `Qwen 0.8B` 离线净写 | ✅ 永久免费 | ✅ 永久免费 |
+| 自带 API Key（`0.3s` 流式听写 / 问 AI / 帮写 / 改写）+ 近 7 天统计 | ✅ 永久免费 | ✅ 永久免费 |
+| ✦ Jev 军师（按需本地脱敏读屏，生成高情商回复草稿与关系记忆） | 🎁 14 天体验 + 赠 30 次 | ✅ 不限次数永久解锁 |
+| `Qwen 2B / 4B` 进阶本地模型 + 折叠屏分体配列 / 2D 皮肤工坊 + 年度统计 | 🎁 14 天体验 | ✅ 永久解锁 |
+| 手机 ↔ 电脑点对点互联（无线语音麦 / 双向剪贴板 / 拍图识字 / 蓝牙通道） | 🎁 14 天体验 | ✅ 多机通用（手机与电脑各占 1 席） |
+| 自有 WebDAV（`.tfsync`）端到端加密云同步 & 邮箱免密自助换机解绑 | — | ✅ 永久解锁 |
+
+> 💎 **一次买断，终身使用（零订阅）**：**1 台设备 `¥48`** · **3 台跨端主力版 ⭐ `¥98`** · **5 台多机版 `¥148`**（支持绑定邮箱免密恢复、随时自助解绑换机与补差升级）→ **[查看详情与社区共创领码活动](https://typefree.xuezhao.space/pro.html?lang=zh)**。
 
 ---
 
 ## 📚 使用指南按需速查
 
-| 你想了解或解决什么问题？ | 直接看这篇文档 |
+| 你想解决什么问题？ | 直接看这篇 |
 | :--- | :--- |
-| 📱 **手机端怎么调键盘高度、导小鹤音形/五笔词库、用悬浮语音球？** | [📘 Android 手机端使用手册](docs/features-guide.md) |
+| 📱 **手机怎么调键盘高度、导入小鹤音形/五笔方案、开启悬浮语音球？** | [📘 Android 手机端使用手册](docs/features-guide.md) |
 | 🖥️ **Mac / Windows 怎么安装授权、查全局快捷键、连手机、干净卸载？** | [🖥️ macOS & Windows 桌面端使用与排障指南](https://typefree.xuezhao.space/docs/desktop/) |
-| 🔌 **没有 Key 怎么免费领国内云端额度？怎么配 DeepSeek、百炼、豆包？** | [🔌 国内直连 API 与免费额度手把手指南](docs/domestic-api-setup-guide.md) |
-| ✨ **怎么快速打 `①`–`⑩`、大写金额、日期漫游、通配符查字、撤回重拼？** | [✨ 实用小功能与隐藏技巧大全](docs/hidden-tricks-and-shortcuts-guide.md) |
+| ✨ **怎么一秒打 `①`–`⑩`、大写金额、前后 10 年查日期、通配符查字、15 秒撤回重选？** | [✨ 实用小功能与隐藏技巧大全](docs/hidden-tricks-and-shortcuts-guide.md) |
+| 🔌 **没有 Key 怎么零充值领国内免费云端额度？怎么配 DeepSeek、百炼、豆包？** | [🔌 国内直连 API 与免费额度手把手指南](docs/domestic-api-setup-guide.md) |
 | 🎨 **怎么换机械轴音效、改 2D 配列、用 AI 生成专属皮肤或转搜狗词库？** | [🎨 个性化定制指南与 AI 提示词示例](https://typefree.xuezhao.space/docs/custom/) |
 | 🌐 **Looking for English documentation & global BYOK setup?** | [🌐 English README](README_EN.md) · [BYOK API Guide](docs/api-setup-guide_EN.md) |
 
 ---
 
-## 🏗️ 系统架构与源码编译
+## 🏗️ 系统架构与开源编译
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/arch-ecosystem-concept-zh-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/arch-ecosystem-concept-zh-light.svg" />
-    <img src="docs/diagrams/arch-ecosystem-concept-zh-light.svg" alt="TypeFree 四端 Open-Core 生态与零服务器互联全景" width="100%" />
+    <img src="docs/diagrams/arch-ecosystem-concept-zh-light.svg" alt="TypeFree Open-Core 生态与零服务器互联全景" width="100%" />
   </picture>
 </p>
 
 <details>
-<summary>📐 展开查看 Android 双引擎隔离与混合 AI 隐私路由架构图</summary>
+<summary>📐 展开查看 Android 双引擎进程隔离与混合 AI 隐私路由架构图</summary>
 
 #### Android 双引擎与 `:local_ai` 进程隔离
 <p align="center">
@@ -189,7 +209,7 @@ TypeFree 把这三件事做成了一个开箱即用的工具：
 </details>
 
 <details>
-<summary>💻 展开查看纯开源版（Android + 核心引擎）本地编译与测试命令</summary>
+<summary>💻 展开查看开源核心与 Android 基础版源码编译命令</summary>
 
 ```bash
 git clone https://github.com/dengxuezhao/TypeFree.git
@@ -197,15 +217,15 @@ cd TypeFree
 bash rime/src/main/cpp/fetch_librime_deps.sh
 bash scripts/fetch_offline_deps.sh
 ./gradlew :core:test :app:testStandardDebugUnitTest
-./gradlew :app:assembleStandardRelease
+./gradlew :app:assembleStandardDebug
 ```
 
 </details>
 
 ---
 
-## 🔒 隐私承诺与开源社区
+## 🔒 隐私底线与社区交流
 
-- **零中心服务器与零埋点**：无广告 SDK、无第三方行为追踪；离线推理运行于独立 `:local_ai` 进程，自带 API 直连你选定的服务商官方接口；密码框与银行支付界面自动熔断停用剪贴板与悬浮球；API Key 经系统硬件密钥库加密存储，内置开源端侧脱敏引擎 `LocalPiiRedactor`。
-- **开源许可**：本仓库代码基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。
-- **交流与反馈**：[GitHub Issues](https://github.com/dengxuezhao/TypeFree/issues) · [GitHub Discussions](https://github.com/dengxuezhao/TypeFree/discussions) · QQ 交流群 **`801143863`** · [Discord 社区](https://discord.gg/4GwE7Rk4uZ) · 特别致谢 [LINUX DO](https://linux.do/) 社区伙伴的支持与共创。
+- **零中心服务器与零埋点**：无广告 SDK、无第三方统计追踪；离线推理运行于独立隔离进程，自带 API 直连你选定的服务商官方接口；遇到密码框与银行支付界面自动停用剪贴板记录与悬浮球；API Key 经系统硬件密钥库加密保存，内置开源端侧脱敏引擎 `LocalPiiRedactor`。
+- **开源许可**：本仓库开源代码基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 发布。
+- **反馈与交流**：[GitHub Issues](https://github.com/dengxuezhao/TypeFree/issues) · [GitHub Discussions](https://github.com/dengxuezhao/TypeFree/discussions) · QQ 交流群 **`801143863`** · [Discord 社区](https://discord.gg/4GwE7Rk4uZ) · 特别致谢 [LINUX DO](https://linux.do/) 社区伙伴的支持与共创。

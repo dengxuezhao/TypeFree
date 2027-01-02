@@ -115,7 +115,7 @@ class OverlaySymbolController(
     fun onSpace(lastCommittedPreview: String = "", asciiPunct: Boolean = false): OverlayStepResult {
         if (!isActive) return OverlayStepResult.CancelledAndExit
         val top = currentCandidates(lastCommittedPreview, asciiPunct = asciiPunct).firstOrNull()
-        val fallbackSpaceAction = if (top == null && buffer.isEmpty() && trie.spaceCommit != null) {
+        val fallbackSpaceAction = if (top == null && buffer.isEmpty()) {
             CommitAction.PlainText(trie.effectiveSpaceCommit(asciiPunct))
         } else {
             null
